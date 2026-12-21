@@ -998,7 +998,9 @@ async function finishJob(current, code, signal, spawnError) {
     finalStatus = 'failed';
     if (!errorMessage) {
       const reason = spawnError ? spawnError.message : `HandBrakeCLI terminó con ${code != null ? `código ${code}` : `señal ${signal}`}`;
-      errorMessage = reason;
+      errorMessage = (!spawnError && signal === 'SIGKILL')
+        ? `${reason}: normalmente falta de memoria del contenedor (OOM)`
+        : reason;
     }
   }
 

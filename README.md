@@ -55,7 +55,7 @@ subtítulos**, conservando siempre los capítulos del original.
   progreso, FPS, ETA y log en vivo).
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.6.1` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.6.2` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
@@ -109,7 +109,9 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 - `scripts/fetch-ffprobe.sh`: descarga `ffprobe` estático para el recuento de
   subtítulos.
 - `scripts/deploy.sh`: copia el artefacto a `/deploy/handbrake-queue/app`.
-- `deploy/compose.yaml`: un servicio `node:26-trixie-slim`, `mem_limit: 6g`.
+- `deploy/compose.yaml`: un servicio `node:26-trixie-slim`, `mem_limit: 14g`
+  (x265 4K 10-bit slow + NLMeans necesita ~9–10 GB; con 6 GB el OOM killer
+  envía `SIGKILL` al primer frame).
 
 ### Recuperación
 
