@@ -36,6 +36,9 @@ const HANDBRAKE_VERSION = process.env.HANDBRAKE_VERSION || readFirstLine(path.jo
 
 const QUEUE_FILE = path.join(DATA_DIR, 'queue.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const DEFAULT_SETTINGS = Object.freeze({ refreshIntervalSeconds: 10 });
+const SETTINGS_LIMITS = Object.freeze({ refreshIntervalSeconds: { min: 1, max: 300 } });
 const LOG_DIR = path.join(DATA_DIR, 'logs');
 const CACHE_DIR = path.join(DATA_DIR, 'cache');
 const META_CACHE_DIR = path.join(CACHE_DIR, 'meta');
@@ -58,6 +61,7 @@ try {
 }
 
 let state = { queue: [], history: [], queueRunning: false };
+let settings = { ...DEFAULT_SETTINGS };
 let active = null;
 let scanning = new Map();
 let closing = false;
@@ -223,7 +227,40 @@ function configPayload() {
     ],
     crf: { min: 0, max: 51, step: 0.1, default: PRESET.defaultCrf },
     limits: { maxNameBytes: 240 },
+    settings: { ...settings },
+    settingsDefaults: { ...DEFAULT_SETTINGS },
+    settingsLimits: SETTINGS_LIMITS,
   };
+}
+
+function settingsPayload() {
+  return {
+    ok: true,
+    settings: { ...settings },
+    defaults: { ...DEFAULT_SETTINGS },
+    limits: SETTINGS_LIMITS,
+  };
+}
+
+function validateRefreshInterval(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) {
+    fail(400, 'el intervalo de actualización debe ser un número entero de segundos');
+  }
+  if (n < SETTINGS_LIMITS.refreshIntervalSeconds.min || n > SETTINGS_LIMITS.refreshIntervalSeconds.max) {
+    fail(400, `el intervalo de actualización debe estar entre ${SETTINGS_LIMITS.refreshIntervalSeconds.min} y ${SETTINGS_LIMITS.refreshIntervalSeconds.max} segundos`);
+  }
+  return n;
+}
+
+async function updateSettings(body) {
+  const next = { ...settings };
+  if (body && body.refreshIntervalSeconds !== undefined) {
+    next.refreshIntervalSeconds = validateRefreshInterval(body.refreshIntervalSeconds);
+  }
+  settings = next;
+  await atomicWriteJson(SETTINGS_FILE, settings);
+  return settings;
 }
 
 // ---------------------------------------------------------------- logs y proceso
@@ -956,6 +993,23 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (p === '/api/settings' && method === 'GET') {
+    json(res, 200, settingsPayload());
+    return;
+  }
+
+  if (p === '/api/settings' && method === 'PUT') {
+    const body = await readJsonBody(req);
+    const updated = await updateSettings(body);
+    json(res, 200, {
+      ok: true,
+      settings: { ...updated },
+      defaults: { ...DEFAULT_SETTINGS },
+      limits: SETTINGS_LIMITS,
+    });
+    return;
+  }
+
   if (p === '/api/state' && method === 'GET') {
     json(res, 200, statePayload());
     return;
@@ -1195,6 +1249,19 @@ async function initialize() {
   ]);
   const qDoc = await readJsonFile(QUEUE_FILE, { jobs: [] });
   const hDoc = await readJsonFile(HISTORY_FILE, { jobs: [] });
+  const sDoc = await readJsonFile(SETTINGS_FILE, null);
+  settings = { ...DEFAULT_SETTINGS };
+  if (sDoc && typeof sDoc === 'object') {
+    try {
+      if (sDoc.refreshIntervalSeconds !== undefined) {
+        settings.refreshIntervalSeconds = validateRefreshInterval(sDoc.refreshIntervalSeconds);
+      }
+    } catch (err) {
+      console.warn(`[handbrake-queue] settings.json inválido, usando valores por defecto: ${err.message}`);
+      settings = { ...DEFAULT_SETTINGS };
+    }
+  }
+  if (!sDoc) await atomicWriteJson(SETTINGS_FILE, settings);
   state.queue = Array.isArray(qDoc.jobs) ? qDoc.jobs : [];
   state.history = Array.isArray(hDoc.jobs) ? hDoc.jobs : [];
   state.queueRunning = false; // la cola siempre se reanuda manualmente

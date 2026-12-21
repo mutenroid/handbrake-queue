@@ -20,6 +20,11 @@
   let lastHistoryCount = -1;
   let historyLoaded = false;
   let toastSeq = 0;
+  let pollTimer = null;
+  let pollIntervalMs = 10000;
+  let settings = { refreshIntervalSeconds: 10 };
+  let settingsDefaults = { refreshIntervalSeconds: 10 };
+  let settingsLimits = { refreshIntervalSeconds: { min: 1, max: 300 } };
 
   const modal = {
     open: false,
@@ -652,7 +657,7 @@
     if (view === 'queue') {
       renderQueueList();
       renderQueueDetail();
-    } else {
+    } else if (view === 'history') {
       renderHistoryList();
       renderHistoryDetail();
     }
@@ -661,7 +666,17 @@
   // ------------------------------------------------------------- carga de datos
   async function loadConfig() {
     config = await api('/api/config');
+    settingsDefaults = Object.assign({ refreshIntervalSeconds: 10 }, config.settingsDefaults || {});
+    settingsLimits = Object.assign({ refreshIntervalSeconds: { min: 1, max: 300 } }, config.settingsLimits || {});
+    settings = Object.assign({}, settingsDefaults, config.settings || {});
+    const seconds = Number(settings.refreshIntervalSeconds);
+    pollIntervalMs = (Number.isFinite(seconds) && seconds >= settingsLimits.refreshIntervalSeconds.min && seconds <= settingsLimits.refreshIntervalSeconds.max ? seconds : settingsDefaults.refreshIntervalSeconds) * 1000;
     renderFooter();
+  }
+
+  function restartPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(poll, pollIntervalMs);
   }
 
   async function refreshState() {
@@ -831,9 +846,13 @@
     document.body.classList.remove('mobile-detail');
     $('viewQueue').hidden = view !== 'queue';
     $('viewHistory').hidden = view !== 'history';
+    $('viewSettings').hidden = view !== 'settings';
     $('navQueue').classList.toggle('active', view === 'queue');
     $('navHistory').classList.toggle('active', view === 'history');
-    if (view === 'history') {
+    $('navSettings').classList.toggle('active', view === 'settings');
+    if (view === 'settings') {
+      renderSettings();
+    } else if (view === 'history') {
       refreshHistory()
         .then(() => {
           if (!historySelectedId) {
@@ -847,6 +866,48 @@
     } else {
       renderQueueList();
       renderQueueDetail();
+    }
+  }
+
+  function renderSettings() {
+    if (!config) return;
+    const current = Number(settings.refreshIntervalSeconds) || Number(settingsDefaults.refreshIntervalSeconds) || 10;
+    const input = $('refreshInterval');
+    input.min = String(settingsLimits.refreshIntervalSeconds.min);
+    input.max = String(settingsLimits.refreshIntervalSeconds.max);
+    input.value = String(current);
+    const range = $('refreshRange');
+    range.min = '1';
+    range.max = String(Math.min(60, settingsLimits.refreshIntervalSeconds.max));
+    range.value = String(Math.max(1, Math.min(Number(range.max), current)));
+    $('refreshDefaultHint').textContent = String(settingsDefaults.refreshIntervalSeconds);
+    $('settingsCurrent').textContent = `Valor activo: cada ${current} s · intervalo efectivo de sondeo ${pollIntervalMs / 1000} s.`;
+    $('settingsHbVersion').textContent = `${config.app.handbrakeVersion}${config.app.available ? '' : ' (binario no disponible)'}`;
+    $('settingsPreset').textContent = config.preset.name;
+    $('settingsSource').textContent = config.sourceLabel;
+    $('settingsDest').textContent = config.destLabel;
+  }
+
+  async function saveRefreshInterval(seconds, successMessage) {
+    const value = Number(seconds);
+    const min = settingsLimits.refreshIntervalSeconds.min;
+    const max = settingsLimits.refreshIntervalSeconds.max;
+    if (!Number.isFinite(value) || !Number.isInteger(value) || value < min || value > max) {
+      toast(`El intervalo debe ser un número entero entre ${min} y ${max} segundos`, 'error');
+      return false;
+    }
+    try {
+      const res = await api('/api/settings', { method: 'PUT', body: { refreshIntervalSeconds: value } });
+      settings = Object.assign({}, settings, res.settings || { refreshIntervalSeconds: value });
+      pollIntervalMs = Number(settings.refreshIntervalSeconds) * 1000;
+      if (config) config.settings = Object.assign({}, config.settings, settings);
+      restartPolling();
+      renderSettings();
+      toast(successMessage || `Refresco configurado cada ${settings.refreshIntervalSeconds} s`, 'success');
+      return true;
+    } catch (err) {
+      toast(err.message, 'error');
+      return false;
     }
   }
 
@@ -1067,6 +1128,48 @@
     });
     $('navQueue').addEventListener('click', () => switchView('queue'));
     $('navHistory').addEventListener('click', () => switchView('history'));
+    $('navSettings').addEventListener('click', () => switchView('settings'));
+
+    $('refreshInterval').addEventListener('input', () => {
+      const n = Number($('refreshInterval').value);
+      if (Number.isFinite(n)) $('refreshRange').value = String(Math.max(1, Math.min(Number($('refreshRange').max), n)));
+    });
+    $('refreshRange').addEventListener('input', () => {
+      $('refreshInterval').value = $('refreshRange').value;
+    });
+    $('settingsForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = $('btnSaveSettings');
+      btn.disabled = true;
+      try {
+        await saveRefreshInterval($('refreshInterval').value.trim(), null);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    $('btnResetSettings').addEventListener('click', async () => {
+      const def = Number(settingsDefaults.refreshIntervalSeconds) || 10;
+      $('refreshInterval').value = String(def);
+      await saveRefreshInterval(def, `Intervalo restaurado a ${def} s`);
+    });
+    $('btnCheckUpdate').addEventListener('click', async () => {
+      const btn = $('btnCheckUpdate');
+      const out = $('updateCheckResult');
+      btn.disabled = true;
+      out.textContent = 'Consultando GitHub…';
+      try {
+        const data = await api('/api/handbrake/latest');
+        if (data.upToDate) {
+          out.textContent = `Última versión: ${data.latest || data.current} · al día`;
+        } else {
+          out.textContent = `Nueva versión disponible: ${data.latest} (actual ${data.current})`;
+        }
+      } catch (err) {
+        out.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     // lista cola (clic y acciones)
     $('queueList').addEventListener('click', (ev) => {
@@ -1259,7 +1362,7 @@
     } catch (err) {
       toast(`Error al cargar la aplicación: ${err.message}`, 'error');
     }
-    setInterval(poll, 1000);
+    restartPolling();
   }
 
   boot();

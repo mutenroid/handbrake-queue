@@ -129,6 +129,28 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
 
   let jobA, jobB, jobC;
 
+  await t.test('ajustes de refresco de interfaz (10 s por defecto, configurables)', async () => {
+    let r = await api(base, '/api/settings');
+    assert.equal(r.status, 200);
+    assert.equal(r.data.settings.refreshIntervalSeconds, 10);
+    assert.equal(r.data.defaults.refreshIntervalSeconds, 10);
+    assert.equal(r.data.limits.refreshIntervalSeconds.min, 1);
+    assert.equal(r.data.limits.refreshIntervalSeconds.max, 300);
+    const cfg = await api(base, '/api/config');
+    assert.equal(cfg.data.settings.refreshIntervalSeconds, 10);
+    r = await api(base, '/api/settings', { method: 'PUT', body: { refreshIntervalSeconds: 2 } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.settings.refreshIntervalSeconds, 2);
+    for (const bad of [0, 301, 1.5, 'abc']) {
+      r = await api(base, '/api/settings', { method: 'PUT', body: { refreshIntervalSeconds: bad } });
+      assert.equal(r.status, 400, `valor inválido ${bad}`);
+    }
+    r = await api(base, '/api/settings');
+    assert.equal(r.data.settings.refreshIntervalSeconds, 2);
+    const saved = JSON.parse(await fsp.readFile(path.join(dataDir, 'settings.json'), 'utf8'));
+    assert.equal(saved.refreshIntervalSeconds, 2);
+  });
+
   await t.test('crear trabajos manuales, nombre por defecto y validaciones', async () => {
     // A: sin output -> nombre por defecto CRF22.medium
     let r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', crf: 22, denoise: 'medium' } });
@@ -347,6 +369,8 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     server = await startServer({ SOURCE_DIR: src, DEST_DIR: dst, DATA_DIR: dataDir });
     st = (await api(server.base, '/api/state')).data;
     assert.equal(st.queueRunning, false);
+    const sAfter = await api(server.base, '/api/settings');
+    assert.equal(sAfter.data.settings.refreshIntervalSeconds, 2);
     assert.ok(st.queue.some((j) => j.id === pendingDup.id && j.status === 'pending'));
     assert.equal(st.counts.history, histCountBefore);
     const hist = (await api(server.base, '/api/history')).data.jobs;

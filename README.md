@@ -37,8 +37,9 @@ solo el **CRF** y el **denoise NLMeans**.
   mismos datos que muestra HandBrake (preset, origen, título, destino,
   dimensiones, vídeo, audio, subtítulos, opciones avanzadas, tiempos, tamaño,
   progreso, FPS, ETA y log en vivo).
+- **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.1.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.2.0` con la versión de HandBrakeCLI.
 
 ![Historial](docs/screenshots/09-historial-detalle.png)
 ![Móvil](docs/screenshots/11-movil-detalle.png)
@@ -51,6 +52,7 @@ Navegador (HTML + CSS + JS sin build)
    ▼
 handbrake-queue (Node 26, un contenedor, :30527)
    ├── data/queue.json + data/history.json   (escritura atómica)
+   ├── data/settings.json                    (intervalo de refresco, 10 s por defecto)
    ├── data/logs/<job>.log                   (Activity Log)
    ├── data/cache/meta/*.json                (título escaneado)
    └── HandBrakeCLI 1.12.0 + libs (Flatpak oficial autocontenido)
@@ -115,6 +117,8 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 | `GET` | `/api/history` | Trabajos finalizados |
 | `POST` | `/api/history/:id/duplicate` | Duplica en cola como pendiente |
 | `DELETE` | `/api/history/:id` | Elimina registro y log (nunca el MKV) |
+| `GET` | `/api/settings` | Ajustes persistentes (intervalo de refresco de la interfaz) |
+| `PUT` | `/api/settings` | Guarda ajustes (`{ refreshIntervalSeconds: 1..300 }`) |
 | `GET` | `/api/handbrake/latest` | Consulta la última release de HandBrake en GitHub |
 
 ## Actualizar HandBrakeCLI
@@ -173,7 +177,7 @@ Variables de entorno útiles:
 | `PRESET_NAME` | `NAS H.265 MKV 2160p60 Opus PSY-RD 0` | Preset activo |
 | `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
 | `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
-| `VERSION` | `0.1.0` | Versión de la app (compose) |
+| `VERSION` | `0.2.0` | Versión de la app (compose) |
 | `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
 
 ## Despliegue

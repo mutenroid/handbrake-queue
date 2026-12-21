@@ -27,9 +27,21 @@ function assert(cond, msg) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.1\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.2\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
+
+  // Ajustes: refresco de interfaz 10 s por defecto, configurable (bajamos a 1 s para el E2E)
+  await page.click('#navSettings');
+  await page.waitForSelector('#viewSettings:not([hidden])');
+  assert((await page.inputValue('#refreshInterval')) === '10', 'intervalo por defecto 10 s');
+  assert(/por defecto:\s*10\s*s/i.test(await page.locator('#viewSettings').innerText()), 'default 10 s en ajustes');
+  await page.screenshot({ path: path.join(OUT, '01b-ajustes.png') });
+  await page.fill('#refreshInterval', '1');
+  await page.click('#btnSaveSettings');
+  await page.waitForFunction(() => /cada 1 s/.test(document.querySelector('#settingsCurrent')?.textContent || ''), null, { timeout: 4000 });
+  await page.click('#navQueue');
+  await page.waitForSelector('#viewQueue:not([hidden])');
 
   // Crear primer trabajo mediante la interfaz
   await page.click('#btnNewJob');

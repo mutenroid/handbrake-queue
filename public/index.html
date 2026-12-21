@@ -30,6 +30,9 @@
         <button class="nav-btn" data-view="history" id="navHistory">
           <span>Historial</span><span class="pill" id="historyCount">0</span>
         </button>
+        <button class="nav-btn" data-view="settings" id="navSettings">
+          <span>Ajustes</span>
+        </button>
       </nav>
       <div class="top-status">
         <span class="badge badge-hb" id="handbrakeBadge" title="Versión de HandBrakeCLI">HandBrakeCLI —</span>
@@ -108,6 +111,62 @@
               <p class="muted">Los trabajos terminados aparecerán aquí con su detalle completo y su log.</p>
             </div>
             <div id="historyDetail" hidden></div>
+          </div>
+        </div>
+      </section>
+      <!-- VISTA AJUSTES -->
+      <section class="view" id="viewSettings" hidden>
+        <div class="view-head">
+          <div>
+            <h2>Ajustes</h2>
+            <p class="muted">Preferencias de refresco de la interfaz y datos de HandBrakeCLI</p>
+          </div>
+        </div>
+        <div class="settings-grid">
+          <div class="pane settings-card">
+            <div class="pane-head">Actualización de la interfaz</div>
+            <div class="settings-body">
+              <form id="settingsForm" novalidate>
+                <div class="field">
+                  <label class="field-label" for="refreshInterval">Intervalo de actualización (segundos)</label>
+                  <div class="crf-row">
+                    <input class="input input-num" id="refreshInterval" type="number" min="1" max="300" step="1" required>
+                    <input id="refreshRange" type="range" min="1" max="60" step="1" aria-label="Intervalo de actualización (deslizador)">
+                  </div>
+                  <p class="hint">Por defecto: <strong id="refreshDefaultHint">10</strong> s. Se aplica a la cola, progreso, estadísticas y Activity Log. Rango: 1–300 s.</p>
+                  <p class="hint" id="settingsCurrent"></p>
+                </div>
+                <div class="settings-actions">
+                  <button type="submit" class="btn btn-primary" id="btnSaveSettings">Guardar ajustes</button>
+                  <button type="button" class="btn btn-ghost" id="btnResetSettings">Restaurar 10 s</button>
+                </div>
+              </form>
+            </div>
+          </div>
+          <div class="pane settings-card">
+            <div class="pane-head">HandBrake y preset</div>
+            <div class="settings-body">
+              <div class="summary-row">
+                <div class="summary-key">HandBrakeCLI</div>
+                <div class="summary-val" id="settingsHbVersion">—</div>
+              </div>
+              <div class="summary-row">
+                <div class="summary-key">Preset</div>
+                <div class="summary-val" id="settingsPreset">—</div>
+              </div>
+              <div class="summary-row">
+                <div class="summary-key">Origen</div>
+                <div class="summary-val mono" id="settingsSource">—</div>
+              </div>
+              <div class="summary-row">
+                <div class="summary-key">Destino</div>
+                <div class="summary-val mono" id="settingsDest">—</div>
+              </div>
+              <div class="update-check">
+                <button type="button" class="btn btn-small" id="btnCheckUpdate">Comprobar última versión de HandBrake</button>
+                <span class="muted" id="updateCheckResult"></span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
