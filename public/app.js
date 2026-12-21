@@ -1103,7 +1103,7 @@
   function renderTrackEditors() {
     if (!modal.meta || !modal.meta.title) return;
     const t = modal.meta.title;
-    $('scanMetaLine').textContent = `${t.name || modal.input} · ${t.durationText} · ${t.width}x${t.height} · Capítulos: ${t.chaptersCount} (se conservan siempre)`;
+    $('scanMetaLine').textContent = `${t.name || modal.input} · ${t.durationText} · ${t.width}x${t.height} · Capítulos: ${t.chaptersCount}`;
     const audioOut = (config.preset.summary.audio && config.preset.summary.audio[0] && config.preset.summary.audio[0].label) || 'Opus · 256 kbps · 7point1';
     $('audioOutputHint').textContent = audioOut;
     const audio = t.audio || [];
