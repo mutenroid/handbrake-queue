@@ -24,7 +24,8 @@ subtítulos**, conservando siempre los capítulos del original.
   - El resto de ajustes del preset (x265 10-bit, slow, main10, Opus, subtítulos,
     opciones avanzadas x265, etc.) se conservan intactos.
 - **Navegador de origen ordenable** por nombre o fecha de modificación,
-  ascendente o descendente (carpetas primero), mostrando tamaño y fecha.
+  ascendente o descendente (por defecto **fecha de modificación descendente**;
+  carpetas primero), mostrando tamaño y fecha.
 - **Escaneo al seleccionar el archivo**: detecta pistas de audio y subtítulos
   con sus nombres y características (idioma, códec/formato, canales, frecuencia,
   bitrate de audio en **kbps**, fuente) y muestra editores para **añadir o
@@ -53,7 +54,7 @@ subtítulos**, conservando siempre los capítulos del original.
   progreso, FPS, ETA y log en vivo).
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.4.1` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.4.2` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)

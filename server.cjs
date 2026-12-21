@@ -1141,7 +1141,7 @@ async function deleteHistoryJob(id) {
 // ------------------------------------------------------------------ archivos
 const naturalCollator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 
-async function listSourceDir(relPath, { sort = 'name', order = 'asc' } = {}) {
+async function listSourceDir(relPath, { sort = 'mtime', order = 'desc' } = {}) {
   const sortField = sort === 'mtime' ? 'mtime' : 'name';
   const sortOrder = order === 'desc' ? 'desc' : 'asc';
   const { rel, abs } = resolveInside(SOURCE_DIR, relPath || '', { allowEmpty: true });
@@ -1255,8 +1255,8 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/files' && method === 'GET') {
     const rel = url.searchParams.get('path') || '';
-    const sort = url.searchParams.get('sort') || 'name';
-    const order = url.searchParams.get('order') || 'asc';
+    const sort = url.searchParams.get('sort') || 'mtime';
+    const order = url.searchParams.get('order') || 'desc';
     json(res, 200, await listSourceDir(rel, { sort, order }));
     return;
   }

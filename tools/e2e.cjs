@@ -27,7 +27,7 @@ function assert(cond, msg) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.4\.1/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.4\.2/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -47,17 +47,24 @@ function assert(cond, msg) {
   await page.click('#btnNewJob');
   await page.waitForSelector('#jobModalBackdrop:not([hidden])');
   await page.waitForSelector('#browserList .browser-item');
-  assert((await page.inputValue('#browserSort')) === 'name', 'orden por nombre por defecto');
-  assert(/Ascendente/.test(await page.locator('#browserOrder').innerText()), 'sentido ascendente por defecto');
-  await page.selectOption('#browserSort', 'mtime');
-  await page.waitForTimeout(150);
+  assert((await page.inputValue('#browserSort')) === 'mtime', 'orden por fecha por defecto');
+  assert(/Descendente/.test(await page.locator('#browserOrder').innerText()), 'sentido descendente por defecto');
   await page.click('#browserOrder');
-  await page.waitForFunction(() => /Descendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
+  await page.waitForFunction(() => /Ascendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
   await page.waitForTimeout(150);
   await page.selectOption('#browserSort', 'name');
   await page.waitForTimeout(150);
   await page.click('#browserOrder');
+  await page.waitForFunction(() => /Descendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
+  await page.waitForTimeout(150);
+  // Volver a los valores por defecto para elegir el archivo
+  await page.selectOption('#browserSort', 'mtime');
+  await page.waitForTimeout(150);
+  await page.click('#browserOrder');
   await page.waitForFunction(() => /Ascendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
+  await page.waitForTimeout(150);
+  await page.click('#browserOrder');
+  await page.waitForFunction(() => /Descendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
   await page.waitForTimeout(150);
 
   await page.locator('#browserList .browser-item', { hasText: 'Children Of Men' }).click();

@@ -137,9 +137,14 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     const sub = await api(base, '/api/files?path=sub');
     assert.ok(sub.data.entries.some((e) => e.rel === 'sub/Cuatro.mkv'));
 
-    // Ordenación por nombre y fecha (asc/desc), carpetas primero
+    // Ordenación por nombre y fecha (asc/desc), carpetas primero; por defecto mtime desc
     const fileNames = (entries) => entries.filter((e) => e.type === 'file').map((e) => e.name);
-    let r = await api(base, '/api/files?sort=name&order=asc');
+    let r = await api(base, '/api/files');
+    assert.equal(r.data.sort, 'mtime');
+    assert.equal(r.data.order, 'desc');
+    assert.deepEqual(fileNames(r.data.entries), ['Tres.mkv', 'Uno.mkv', 'falla.mkv', 'Dos.mkv']);
+    assert.equal(r.data.entries[0].name, 'sub');
+    r = await api(base, '/api/files?sort=name&order=asc');
     assert.deepEqual(fileNames(r.data.entries), ['Dos.mkv', 'falla.mkv', 'Tres.mkv', 'Uno.mkv']);
     assert.equal(r.data.entries[0].name, 'sub');
     assert.equal(r.data.sort, 'name');
