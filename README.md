@@ -54,7 +54,7 @@ subtítulos**, conservando siempre los capítulos del original.
   progreso, FPS, ETA y log en vivo).
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.4.2` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.4.3` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)

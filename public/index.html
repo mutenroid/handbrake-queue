@@ -220,7 +220,7 @@
         <div class="track-editors" id="trackEditors" hidden>
           <div class="track-meta-row">
             <div class="track-meta" id="scanMetaLine"></div>
-            <button type="button" class="btn btn-small" id="btnReloadTracks" title="Vuelve a escanear el archivo y restaura todas las pistas con la selección por defecto">↻ Recargar pistas</button>
+            <button type="button" class="btn btn-small btn-reload" id="btnReloadTracks" aria-label="Recargar pistas" title="Recargar pistas: vuelve a escanear el archivo y restaura todas las pistas con la selección por defecto">↻</button>
           </div>
           <div class="track-editor">
             <div class="track-editor-head">
@@ -254,9 +254,9 @@
 
         <div class="form-grid">
           <div class="field">
-            <label class="field-label" for="crfValue">CRF (calidad constante)</label>
+            <span class="field-label" id="crfLabel">CRF (calidad constante)</span>
             <div class="crf-row">
-              <input class="input input-num" id="crfValue" type="number" min="15" max="25" step="1" required>
+              <output class="input input-num crf-value" id="crfValue" for="crfRange" aria-labelledby="crfLabel" aria-live="polite">20</output>
               <input id="crfRange" type="range" min="15" max="25" step="1" aria-label="CRF (deslizador)">
             </div>
             <p class="hint">Por defecto del preset: <strong id="defaultCrfHint">20</strong>. Valor entero entre 15 y 25. Menor = más calidad y tamaño.</p>

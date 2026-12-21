@@ -1194,12 +1194,7 @@
   function syncModalForm() {
     $('inputDisplay').value = modal.input || '';
     $('inputValue').value = modal.input || '';
-    $('crfValue').value = modal.crf;
     const bounds = crfBounds();
-    const crfInput = $('crfValue');
-    crfInput.min = String(bounds.min);
-    crfInput.max = String(bounds.max);
-    crfInput.step = '1';
     const range = $('crfRange');
     range.min = String(bounds.min);
     range.max = String(bounds.max);
@@ -1215,8 +1210,8 @@
 
   function updatePreview() {
     const out = $('outputValue');
-    const crfRaw = $('crfValue').value;
-    modal.crf = crfRaw === '' ? '' : Number(crfRaw);
+    const crfNum = Number(modal.crf);
+    $('crfValue').textContent = modal.crf === '' || modal.crf == null || !Number.isFinite(crfNum) ? '—' : String(crfNum);
     if (!modal.outputTouched) out.value = defaultOutputFor(modal.input);
     $('commandPreview').textContent = previewCommand();
   }
@@ -1324,7 +1319,7 @@
     showFormError('');
     const input = $('inputValue').value.trim();
     const output = $('outputValue').value.trim();
-    const crfRaw = $('crfValue').value.trim();
+    const crfRaw = modal.crf === '' || modal.crf == null ? '' : String(modal.crf).trim();
     const denoise = (document.querySelector('input[name="denoise"]:checked') || {}).value || modal.denoise;
     const bounds = crfBounds();
     if (!input) return showFormError('Elige un archivo de entrada.');
@@ -1585,18 +1580,10 @@
       modal.outputTouched = false;
       updatePreview();
     });
-    $('crfValue').addEventListener('input', () => {
-      const val = $('crfValue').value;
-      modal.crf = val === '' ? '' : Number(val);
-      const bounds = crfBounds();
-      if (val !== '' && Number.isFinite(Number(val))) {
-        $('crfRange').value = String(Math.max(bounds.min, Math.min(bounds.max, Number(val))));
-      }
-      updatePreview();
-    });
     $('crfRange').addEventListener('input', () => {
-      modal.crf = Math.round(Number($('crfRange').value));
-      $('crfValue').value = String(modal.crf);
+      const bounds = crfBounds();
+      const num = Math.round(Number($('crfRange').value));
+      modal.crf = Math.max(bounds.min, Math.min(bounds.max, num));
       updatePreview();
     });
     $('denoiseGrid').addEventListener('change', (ev) => {
