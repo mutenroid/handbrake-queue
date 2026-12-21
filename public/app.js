@@ -46,6 +46,9 @@
     meta: null,
     audioTracks: [],
     subtitleTracks: [],
+    subtitleCounts: {},
+    subtitleCountsStatus: 'idle',
+    subtitleCountsError: null,
     submitting: false,
   };
 
@@ -360,7 +363,7 @@
     if (a.codecName) parts.push(a.codecName);
     if (a.channelLayout) parts.push(a.channelLayout);
     else if (a.channelCount) parts.push(`${a.channelCount} canales`);
-    if (a.bitRate && a.bitRate > 1000) parts.push(`${a.bitRate} bps`);
+    if (a.bitRate && a.bitRate > 1000) parts.push(`${Math.round(a.bitRate / 1000)} kbps`);
     if (a.sampleRate) parts.push(`${a.sampleRate} Hz`);
     const lang = a.description || a.language || a.languageCode || '';
     return `${lang}${parts.length ? ` · ${parts.join(' · ')}` : ''}${a.name ? ` · ${a.name}` : ''}`;
@@ -1055,7 +1058,7 @@
     const layout = [a.channelLayout, a.channelCount ? `(${a.channelCount} can.)` : ''].filter(Boolean).join(' ');
     if (layout) details.push(layout);
     if (a.sampleRate) details.push(`${a.sampleRate} Hz`);
-    if (a.bitRate && a.bitRate > 1000) details.push(`${a.bitRate} bps`);
+    if (a.bitRate && a.bitRate > 1000) details.push(`Bitrate: ${Math.round(a.bitRate / 1000)} kbps`);
     if (a.attributes && a.attributes.Default) details.push('Predeterminada');
     if (a.attributes && a.attributes.Commentary) details.push('Comentario');
     if (a.attributes && a.attributes.Forced) details.push('Forzada');
@@ -1068,10 +1071,19 @@
     </div>`;
   }
 
+  function subtitleElementsText(sub) {
+    if (modal.subtitleCountsStatus === 'loading') return 'calculando…';
+    if (modal.subtitleCountsStatus === 'error') return 'no disponible';
+    if (modal.subtitleCountsStatus !== 'ready') return '—';
+    const key = String(sub.trackNumber);
+    const count = modal.subtitleCounts ? modal.subtitleCounts[key] : null;
+    return count == null ? '—' : String(count);
+  }
+
   function subtitleRowHtml(sub) {
     const selected = modal.subtitleTracks.includes(Number(sub.trackNumber));
     const name = sub.name || sub.language || sub.languageCode || 'Sin nombre';
-    const details = [`Nombre: ${sub.name || '—'}`];
+    const details = [`Nombre: ${sub.name || '—'}`, `Elementos: ${subtitleElementsText(sub)}`];
     if (sub.language) details.push(sub.language);
     else if (sub.languageCode) details.push(sub.languageCode);
     else details.push('und');
@@ -1106,17 +1118,35 @@
       : `<div class="track-empty">No se detectaron pistas de subtítulos en el archivo.</div>`;
   }
 
-  async function scanInputForModal(inputRel, initial = null) {
+  async function loadSubtitleCountsForModal(inputRel, token) {
+    try {
+      const res = await api('/api/subtitle-counts', { method: 'POST', body: { input: inputRel } });
+      if (!modal.open || token !== modal.scanToken) return;
+      modal.subtitleCounts = res.counts || {};
+      modal.subtitleCountsStatus = 'ready';
+      modal.subtitleCountsError = null;
+    } catch (err) {
+      if (!modal.open || token !== modal.scanToken) return;
+      modal.subtitleCountsStatus = 'error';
+      modal.subtitleCountsError = err.message;
+    }
+    if (modal.scanStatus === 'ready') renderTrackEditors();
+  }
+
+  async function scanInputForModal(inputRel, initial = null, opts = {}) {
     const token = ++modal.scanToken;
     modal.scanStatus = 'scanning';
     modal.scanError = null;
     modal.meta = null;
     modal.audioTracks = [];
     modal.subtitleTracks = [];
+    modal.subtitleCounts = {};
+    modal.subtitleCountsStatus = 'idle';
+    modal.subtitleCountsError = null;
     renderScanUI();
     updatePreview();
     try {
-      const res = await api('/api/scan', { method: 'POST', body: { input: inputRel } });
+      const res = await api('/api/scan', { method: 'POST', body: { input: inputRel, force: Boolean(opts.force) } });
       if (token !== modal.scanToken || !modal.open) return;
       const meta = res.meta;
       const audioTracks = (meta && meta.title && meta.title.audio) || [];
@@ -1132,8 +1162,12 @@
       modal.subtitleTracks = [...new Set(baseSubs.map(Number).filter((n) => subAvailable.has(n)))].sort((a, b) => a - b);
       modal.scanStatus = 'ready';
       modal.scanError = null;
+      modal.subtitleCounts = {};
+      modal.subtitleCountsStatus = subtitleTracks.length ? 'loading' : 'ready';
+      modal.subtitleCountsError = null;
       renderScanUI();
       updatePreview();
+      if (subtitleTracks.length) loadSubtitleCountsForModal(inputRel, token);
     } catch (err) {
       if (token !== modal.scanToken || !modal.open) return;
       modal.scanStatus = 'error';
@@ -1211,6 +1245,9 @@
     modal.meta = null;
     modal.audioTracks = [];
     modal.subtitleTracks = [];
+    modal.subtitleCounts = {};
+    modal.subtitleCountsStatus = 'idle';
+    modal.subtitleCountsError = null;
     $('outputValue').value = job ? job.output : '';
     $('jobModalTitle').textContent = mode === 'edit' ? 'Editar trabajo pendiente' : 'Nuevo trabajo';
     $('jobModalSubmit').textContent = mode === 'edit' ? 'Guardar cambios' : 'Añadir a la cola';
@@ -1531,6 +1568,11 @@
       }
     });
     $('trackEditors').addEventListener('click', (ev) => {
+      if (ev.target.closest('#btnReloadTracks')) {
+        if (!modal.input || modal.scanStatus === 'scanning') return;
+        scanInputForModal(modal.input, null, { force: true });
+        return;
+      }
       const btn = ev.target.closest('[data-track-toggle]');
       if (!btn) return;
       toggleTrack(btn.dataset.trackToggle, btn.dataset.track);

@@ -10,6 +10,7 @@ const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const FAKE_CLI = path.join(__dirname, 'fake-handbrake.cjs');
+const FAKE_FFPROBE = path.join(__dirname, 'fake-ffprobe.cjs');
 const PRESET_FILE = path.join(ROOT, 'presets', 'handbrake-preset.json');
 const PRESET_NAME = 'NAS H.265 MKV 2160p60 Opus PSY-RD 0';
 
@@ -53,6 +54,7 @@ async function startServer(env) {
       PRESET_FILE,
       PRESET_NAME,
       HANDBRAKE_CLI: FAKE_CLI,
+      FFPROBE_PATH: FAKE_FFPROBE,
       FAKE_ENCODE_MS: '900',
       ...env,
     },
@@ -164,6 +166,18 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.deepEqual(r.data.defaults.audioTracks, [1]);
     assert.deepEqual(r.data.defaults.subtitleTracks, [1, 2]);
     assert.equal(r.data.meta.title.chaptersCount, 2);
+    // Forzar rescanneo de pistas
+    r = await api(base, '/api/scan', { method: 'POST', body: { input: 'Uno.mkv', force: true } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.meta.title.audio.length, 2);
+    // Recuento de elementos de subtítulos (metadatos + paquetes)
+    r = await api(base, '/api/subtitle-counts', { method: 'POST', body: { input: 'Uno.mkv' } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.deepEqual(r.data.counts, { 1: 12, 2: 5 });
+    assert.equal(r.data.tracks[0].source, 'metadata');
+    assert.equal(r.data.tracks[1].source, 'packets');
+    r = await api(base, '/api/subtitle-counts', { method: 'POST', body: { input: 'noexiste.mkv' } });
+    assert.equal(r.status, 404);
   });
 
   let jobA, jobB, jobC;

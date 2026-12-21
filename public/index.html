@@ -218,7 +218,10 @@
 
         <div class="scan-status" id="scanStatus" hidden></div>
         <div class="track-editors" id="trackEditors" hidden>
-          <div class="track-meta" id="scanMetaLine"></div>
+          <div class="track-meta-row">
+            <div class="track-meta" id="scanMetaLine"></div>
+            <button type="button" class="btn btn-small" id="btnReloadTracks" title="Vuelve a escanear el archivo y restaura todas las pistas con la selección por defecto">↻ Recargar pistas</button>
+          </div>
           <div class="track-editor">
             <div class="track-editor-head">
               <h4>Pistas de audio</h4>
@@ -251,7 +254,7 @@
 
         <div class="form-grid">
           <div class="field">
-            <label class="field-label" for="crfValue">CRF (calidad constante, entero 15–25)</label>
+            <label class="field-label" for="crfValue">CRF (calidad constante)</label>
             <div class="crf-row">
               <input class="input input-num" id="crfValue" type="number" min="15" max="25" step="1" required>
               <input id="crfRange" type="range" min="15" max="25" step="1" aria-label="CRF (deslizador)">

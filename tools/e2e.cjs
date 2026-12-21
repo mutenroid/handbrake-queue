@@ -27,7 +27,7 @@ function assert(cond, msg) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.3\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.4\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -64,10 +64,14 @@ function assert(cond, msg) {
   await page.waitForSelector('#trackEditors:not([hidden])');
   assert((await page.locator('#audioTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de audio');
   assert((await page.locator('#subtitleTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de subtítulos');
+  await page.waitForFunction(() => /Elementos: 12/.test(document.querySelector('#subtitleTrackList')?.innerText || '') && /Elementos: 5/.test(document.querySelector('#subtitleTrackList')?.innerText || ''), null, { timeout: 4000 });
   const tracksText = await page.locator('#trackEditors').innerText();
-  for (const needle of ['English DTS 5.1', 'Français AC3 2.0', 'SDH', 'Forzados', '48000 Hz', 'PGS', 'Capítulos: 2']) {
-    assert(tracksText.includes(needle), `editor de pistas debe mostrar "${needle}": ${tracksText.slice(0, 500)}`);
+  for (const needle of ['English DTS 5.1', 'Français AC3 2.0', 'SDH', 'Forzados', '48000 Hz', 'PGS', 'Capítulos: 2', 'Elementos: 12', 'Elementos: 5', '1536 kbps', '384 kbps']) {
+    assert(tracksText.includes(needle), `editor de pistas debe mostrar "${needle}": ${tracksText.slice(0, 700)}`);
   }
+  assert(!/bps\b/.test(tracksText.replace(/kbps/g, '')), 'el bitrate de audio no debe mostrarse en bps');
+  const crfLabel = await page.locator('label[for="crfValue"]').innerText();
+  assert(!/entero/i.test(crfLabel) && !/15/.test(crfLabel), `etiqueta CRF sin rango: ${crfLabel}`);
   // Quitar/añadir pistas: añadir audio 2 y quitar subtítulo 2 (spa)
   await page.click('[data-track-toggle="audio"][data-track="2"]');
   await page.waitForFunction(() => /2 de 2 seleccionadas/.test(document.querySelector('#audioTrackCount')?.textContent || ''));
@@ -75,6 +79,15 @@ function assert(cond, msg) {
   await page.waitForFunction(() => /1 de 2 seleccionada/.test(document.querySelector('#subtitleTrackCount')?.textContent || ''));
   const previewText = await page.locator('#commandPreview').textContent();
   assert(/-a 1,2 -E opus -B 256 -6 7point1 --keep-aname -s 1 --keep-subname --markers/.test(previewText), `preview: ${previewText}`);
+  // Recargar pistas: restaura el escaneo y la selección por defecto
+  await page.click('#btnReloadTracks');
+  await page.waitForFunction(() => /1 de 2 seleccionada/.test(document.querySelector('#audioTrackCount')?.textContent || '') && /2 de 2 seleccionadas/.test(document.querySelector('#subtitleTrackCount')?.textContent || ''), null, { timeout: 5000 });
+  await page.waitForFunction(() => /Elementos: 12/.test(document.querySelector('#subtitleTrackList')?.innerText || ''), null, { timeout: 4000 });
+  // Volver a dejar la selección usada en el resto de la prueba
+  await page.click('[data-track-toggle="audio"][data-track="2"]');
+  await page.waitForFunction(() => /2 de 2 seleccionadas/.test(document.querySelector('#audioTrackCount')?.textContent || ''));
+  await page.click('[data-track-toggle="subtitle"][data-track="2"]');
+  await page.waitForFunction(() => /1 de 2 seleccionada/.test(document.querySelector('#subtitleTrackCount')?.textContent || ''));
   await page.fill('#crfValue', '22');
   await page.locator('input[name="denoise"][value="medium"]').check({ force: true });
   const outVal = await page.inputValue('#outputValue');

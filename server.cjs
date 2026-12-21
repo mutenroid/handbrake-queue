@@ -32,6 +32,7 @@ const PRESET_FILE = path.resolve(process.env.PRESET_FILE || path.join(ROOT, 'pre
 const PRESET_NAME = process.env.PRESET_NAME || 'NAS H.265 MKV 2160p60 Opus PSY-RD 0';
 const BIN_DIR = path.resolve(process.env.BIN_DIR || path.join(ROOT, 'vendor', 'bin'));
 const HB_CLI = path.resolve(process.env.HANDBRAKE_CLI || path.join(BIN_DIR, 'handbrake-cli'));
+const FFPROBE = path.resolve(process.env.FFPROBE_PATH || path.join(BIN_DIR, 'ffprobe'));
 const VERSION = process.env.VERSION || '0.1.0';
 const HANDBRAKE_VERSION = process.env.HANDBRAKE_VERSION || readFirstLine(path.join(ROOT, 'handbrake.version')) || '1.12.0';
 
@@ -43,6 +44,7 @@ const SETTINGS_LIMITS = Object.freeze({ refreshIntervalSeconds: { min: 1, max: 3
 const LOG_DIR = path.join(DATA_DIR, 'logs');
 const CACHE_DIR = path.join(DATA_DIR, 'cache');
 const META_CACHE_DIR = path.join(CACHE_DIR, 'meta');
+const SUBCOUNT_CACHE_DIR = path.join(CACHE_DIR, 'subcounts');
 const TMP_DIR = path.join(DATA_DIR, 'tmp');
 
 function readFirstLine(file) {
@@ -65,6 +67,9 @@ let state = { queue: [], history: [], queueRunning: false };
 let settings = { ...DEFAULT_SETTINGS };
 let active = null;
 let scanning = new Map();
+const subtitleCountInFlight = new Map();
+let subtitleCountActive = 0;
+const subtitleCountWaiters = [];
 let closing = false;
 let persistChain = Promise.resolve();
 let persistTimer = null;
@@ -445,7 +450,7 @@ async function runScan(inputRel, sourceAbs) {
   };
 }
 
-async function getScanMeta(inputRel) {
+async function getScanMeta(inputRel, { force = false } = {}) {
   const sourceAbs = resolveInside(SOURCE_DIR, inputRel).abs;
   let st;
   try {
@@ -455,7 +460,7 @@ async function getScanMeta(inputRel) {
   }
   if (!st.isFile()) throw new Error('la entrada no es un archivo');
   const cache = metaCachePath(inputRel, st);
-  if (await pathExists(cache.file)) {
+  if (!force && await pathExists(cache.file)) {
     try {
       const cached = JSON.parse(await fsp.readFile(cache.file, 'utf8'));
       if (cached && cached.title) return cached;
@@ -498,6 +503,180 @@ function scheduleScan(job) {
       job.metaError = err.message;
       schedulePersist(50);
     });
+}
+
+// ------------------------------------------------------- recuento de subtítulos
+function subtitleCountCachePath(inputRel, st) {
+  const key = crypto.createHash('sha1')
+    .update(`${inputRel}:${st.size}:${st.mtimeMs}`)
+    .digest('hex');
+  return { key, file: path.join(SUBCOUNT_CACHE_DIR, `${key}.json`) };
+}
+
+async function withSubtitleCountSlot(task) {
+  if (subtitleCountActive >= 1) {
+    await new Promise((resolve) => subtitleCountWaiters.push(resolve));
+  }
+  subtitleCountActive++;
+  try {
+    return await task();
+  } finally {
+    subtitleCountActive--;
+    const next = subtitleCountWaiters.shift();
+    if (next) next();
+  }
+}
+
+function runCapture(command, args, { timeout = 60000, onLine = null } = {}) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn(command, args, { cwd: DATA_DIR, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    const splitter = onLine ? makeLineSplitter(onLine) : null;
+    const outLimit = 2 * 1024 * 1024;
+    child.stdout.on('data', (chunk) => {
+      const text = chunk.toString('utf8');
+      if (splitter) splitter.push(text);
+      else if (stdout.length < outLimit) stdout += text;
+    });
+    child.stderr.on('data', (chunk) => {
+      if (stderr.length < 40000) stderr += chunk.toString('utf8');
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+    }, timeout);
+    timer.unref();
+    let spawnErr = null;
+    child.on('error', (err) => { spawnErr = err; });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (splitter) splitter.flush();
+      if (spawnErr) reject(new Error(`no se pudo ejecutar ${path.basename(command)}: ${spawnErr.message}`));
+      else if (timedOut) reject(new Error(`${path.basename(command)} agotó el tiempo de espera`));
+      else resolve({ code, signal, stdout, stderr });
+    });
+  });
+}
+
+async function probeSubtitleTracks(sourceAbs) {
+  const args = [
+    '-v', 'error', '-select_streams', 's',
+    '-show_entries', 'stream=index,codec_name:stream_tags=NUMBER_OF_FRAMES',
+    '-of', 'json', sourceAbs,
+  ];
+  const res = await runCapture(FFPROBE, args, { timeout: 90000 });
+  if (res.code !== 0) {
+    throw new Error((res.stderr || '').trim() || `ffprobe terminó con código ${res.code}`);
+  }
+  let doc;
+  try { doc = JSON.parse(res.stdout || '{}'); } catch { throw new Error('ffprobe devolvió JSON inválido'); }
+  const streams = (Array.isArray(doc.streams) ? doc.streams : [])
+    .filter((st) => st && Number.isInteger(Number(st.index)))
+    .sort((a, b) => Number(a.index) - Number(b.index));
+  return streams.map((st, i) => {
+    let tagCount = null;
+    const tags = st.tags || {};
+    for (const key of Object.keys(tags)) {
+      if (key.toUpperCase() === 'NUMBER_OF_FRAMES') {
+        const n = Number(tags[key]);
+        if (Number.isFinite(n) && n >= 0 && Number.isInteger(n)) tagCount = n;
+        break;
+      }
+    }
+    return {
+      trackNumber: i + 1,
+      streamIndex: Number(st.index),
+      codecName: st.codec_name || '',
+      count: tagCount,
+      source: tagCount != null ? 'metadata' : null,
+    };
+  });
+}
+
+async function countSubtitlePackets(sourceAbs, items) {
+  const needed = new Set(items.filter((it) => it.count == null).map((it) => it.streamIndex));
+  if (!needed.size) return;
+  const counts = new Map();
+  const args = [
+    '-v', 'error', '-select_streams', 's',
+    '-show_entries', 'packet=stream_index',
+    '-of', 'csv=p=0', sourceAbs,
+  ];
+  const res = await runCapture(FFPROBE, args, {
+    timeout: 20 * 60 * 1000,
+    onLine: (line) => {
+      const idx = Number(String(line).trim().split(',')[0].replace(/"/g, ''));
+      if (needed.has(idx)) counts.set(idx, (counts.get(idx) || 0) + 1);
+    },
+  });
+  if (res.code !== 0) {
+    throw new Error((res.stderr || '').trim() || `ffprobe terminó con código ${res.code}`);
+  }
+  for (const item of items) {
+    if (item.count == null && needed.has(item.streamIndex)) {
+      item.count = counts.get(item.streamIndex) || 0;
+      item.source = 'packets';
+    }
+  }
+}
+
+async function getSubtitleCounts(inputRel) {
+  const sourceAbs = resolveInside(SOURCE_DIR, inputRel).abs;
+  let st;
+  try { st = await fsp.stat(sourceAbs); } catch { throw new Error('no se pudo leer el archivo de entrada'); }
+  if (!st.isFile()) throw new Error('la entrada no es un archivo');
+  const cache = subtitleCountCachePath(inputRel, st);
+  if (await pathExists(cache.file)) {
+    try {
+      const cached = JSON.parse(await fsp.readFile(cache.file, 'utf8'));
+      if (cached && cached.counts) return cached;
+    } catch { /* recalcular */ }
+  }
+  if (subtitleCountInFlight.has(cache.file)) return subtitleCountInFlight.get(cache.file);
+  const promise = withSubtitleCountSlot(async () => {
+    if (!fs.existsSync(FFPROBE)) throw new Error('ffprobe no está disponible');
+    const items = await probeSubtitleTracks(sourceAbs);
+    if (!items.length) {
+      const empty = { createdAt: Date.now(), sourceRel: inputRel, counts: {}, tracks: [] };
+      await fsp.mkdir(SUBCOUNT_CACHE_DIR, { recursive: true });
+      await atomicWriteJson(cache.file, empty);
+      return empty;
+    }
+    await countSubtitlePackets(sourceAbs, items);
+    const counts = {};
+    for (const item of items) {
+      if (item.count != null) counts[String(item.trackNumber)] = item.count;
+    }
+    const doc = {
+      createdAt: Date.now(),
+      sourceRel: inputRel,
+      counts,
+      tracks: items.map((it) => ({
+        trackNumber: it.trackNumber,
+        streamIndex: it.streamIndex,
+        codecName: it.codecName,
+        count: it.count,
+        source: it.source,
+      })),
+    };
+    await fsp.mkdir(SUBCOUNT_CACHE_DIR, { recursive: true });
+    await atomicWriteJson(cache.file, doc);
+    return doc;
+  });
+  subtitleCountInFlight.set(cache.file, promise);
+  const cleanup = () => {
+    if (subtitleCountInFlight.get(cache.file) === promise) subtitleCountInFlight.delete(cache.file);
+  };
+  promise.then(cleanup, cleanup);
+  return promise;
 }
 
 // ------------------------------------------------------------------- cola
@@ -1092,7 +1271,7 @@ async function handleApi(req, res, url) {
     if (!st.isFile()) fail(400, 'la entrada no es un archivo');
     let meta;
     try {
-      meta = await getScanMeta(input);
+      meta = await getScanMeta(input, { force: Boolean(body.force) });
     } catch (err) {
       fail(422, `no se pudo escanear el archivo: ${err.message}`);
     }
@@ -1105,6 +1284,23 @@ async function handleApi(req, res, url) {
         subtitleTracks: defaultSubtitleSelection(meta, PRESET),
       },
     });
+    return;
+  }
+
+  if (p === '/api/subtitle-counts' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const input = normalizeRel(body.input);
+    if (!isVideoFile(input)) fail(400, 'el archivo no parece un vídeo');
+    const sourceAbs = resolveInside(SOURCE_DIR, input).abs;
+    let st;
+    try { st = await fsp.stat(sourceAbs); } catch { fail(404, `no existe el archivo de entrada: ${input}`); }
+    if (!st.isFile()) fail(400, 'la entrada no es un archivo');
+    try {
+      const data = await getSubtitleCounts(input);
+      json(res, 200, { ok: true, input, counts: data.counts || {}, tracks: data.tracks || [] });
+    } catch (err) {
+      fail(502, `no se pudieron contar los subtítulos: ${err.message}`);
+    }
     return;
   }
 
@@ -1332,6 +1528,7 @@ async function initialize() {
     fsp.mkdir(DATA_DIR, { recursive: true }),
     fsp.mkdir(LOG_DIR, { recursive: true }),
     fsp.mkdir(META_CACHE_DIR, { recursive: true }),
+    fsp.mkdir(SUBCOUNT_CACHE_DIR, { recursive: true }),
     fsp.mkdir(TMP_DIR, { recursive: true }),
   ]);
   const qDoc = await readJsonFile(QUEUE_FILE, { jobs: [] });

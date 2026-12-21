@@ -16,6 +16,7 @@ services:
       PRESET_FILE: /app/presets/handbrake-preset.json
       PRESET_NAME: "NAS H.265 MKV 2160p60 Opus PSY-RD 0"
       BIN_DIR: /app/bin
+      FFPROBE_PATH: /app/bin/ffprobe
       HANDBRAKE_VERSION: "__HB_VERSION__"
       VERSION: "__VERSION__"
       TZ: Europe/Madrid

@@ -27,8 +27,13 @@ subtítulos**, conservando siempre los capítulos del original.
   ascendente o descendente (carpetas primero), mostrando tamaño y fecha.
 - **Escaneo al seleccionar el archivo**: detecta pistas de audio y subtítulos
   con sus nombres y características (idioma, códec/formato, canales, frecuencia,
-  bitrate, fuente) y muestra editores para **añadir o quitar** pistas de audio y
-  de subtítulos antes de crear el trabajo.
+  bitrate de audio en **kbps**, fuente) y muestra editores para **añadir o
+  quitar** pistas de audio y de subtítulos antes de crear el trabajo.
+- **Número de elementos por subtítulo**: se muestra en cada pista (metadatos
+  `NUMBER_OF_FRAMES` si existen o recuento de paquetes con `ffprobe` si hay que
+  calcularlo, en segundo plano y cacheado).
+- Botón **↻ Recargar pistas**: vuelve a escanear el archivo y restaura todas las
+  pistas con la selección por defecto del preset.
 - **Capítulos siempre conservados**: el comando añade `--markers` y nunca
   recorta capítulos; el resumen lo indica como `Chapter Markers (siempre)`.
 - **Nombre de salida editable**; por defecto
@@ -48,7 +53,7 @@ subtítulos**, conservando siempre los capítulos del original.
   progreso, FPS, ETA y log en vivo).
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.3.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.4.0` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
@@ -94,10 +99,13 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 - `lib/summary.js`: resumen efectivo y estadísticas para la interfaz.
 - `public/`: SPA móvil (sin paso de compilación).
 - `presets/handbrake-preset.json`: preset original (sin modificar).
-- `vendor/`: HandBrakeCLI 1.12.0 autocontenido (no versionado en Git; se
-  regenera con `scripts/fetch-handbrake.sh`).
+- `vendor/`: HandBrakeCLI 1.12.0 autocontenido y `ffprobe` estático (no
+  versionado en Git; se regeneran con `scripts/fetch-handbrake.sh` y
+  `scripts/fetch-ffprobe.sh`).
 - `scripts/fetch-handbrake.sh`: descarga la última release oficial (o una
   concreta), verifica SHA256 y empaqueta CLI + loader + bibliotecas.
+- `scripts/fetch-ffprobe.sh`: descarga `ffprobe` estático para el recuento de
+  subtítulos.
 - `scripts/deploy.sh`: copia el artefacto a `/deploy/handbrake-queue/app`.
 - `deploy/compose.yaml`: un servicio `node:26-trixie-slim`, `mem_limit: 6g`.
 
@@ -117,7 +125,8 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 | `GET` | `/api/config` | Preset, defaults, opciones y etiquetas de rutas |
 | `GET` | `/api/state` | Cola, trabajo activo, contadores y estado de la cola |
 | `GET` | `/api/files?path=&sort=name|mtime&order=asc|desc` | Listado ordenable de carpetas/vídeos de `/media/4K` |
-| `POST` | `/api/scan` | Escanea un archivo y devuelve título, pistas de audio/subtítulos y selección por defecto |
+| `POST` | `/api/scan` | Escanea un archivo (`force: true` fuerza rescanneo) y devuelve título, pistas y selección por defecto |
+| `POST` | `/api/subtitle-counts` | Cuenta elementos de cada pista de subtítulos (metadatos o paquetes, cacheado) |
 | `POST` | `/api/jobs` | Crea trabajo pendiente (`input`, `output?`, `crf`, `denoise`, `audioTracks`, `subtitleTracks`) |
 | `PATCH` | `/api/jobs/:id` | Edita un trabajo pendiente |
 | `DELETE` | `/api/jobs/:id` | Quita un trabajo pendiente |
@@ -171,6 +180,7 @@ ni los datos de la cola/historial.
 ## Desarrollo y pruebas
 
 ```sh
+scripts/fetch-ffprobe.sh                # ffprobe estático (si falta)
 node --test test/                       # unitarias + integración con HandBrakeCLI falso
 NODE_PATH=/workspace/nashub/node_modules PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
   BASE_URL=http://127.0.0.1:30602 node tools/e2e.cjs
@@ -192,7 +202,8 @@ Variables de entorno útiles:
 | `PRESET_NAME` | `NAS H.265 MKV 2160p60 Opus PSY-RD 0` | Preset activo |
 | `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
 | `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
-| `VERSION` | `0.3.0` | Versión de la app (compose) |
+| `FFPROBE_PATH` | `$BIN_DIR/ffprobe` | ffprobe para contar elementos de subtítulos |
+| `VERSION` | `0.4.0` | Versión de la app (compose) |
 | `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
 
 ## Despliegue

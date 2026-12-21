@@ -325,7 +325,9 @@ input[type="range"] { accent-color: var(--accent); }
 .scan-status.error { background: var(--red-soft); border-color: transparent; color: var(--red); }
 .scan-status.scanning { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .track-editors { display: flex; flex-direction: column; gap: 10px; }
-.track-meta { font-size: 12px; color: var(--text-soft); background: var(--bg-soft); border-radius: 8px; padding: 7px 10px; }
+.track-meta-row { display: flex; align-items: stretch; gap: 8px; }
+.track-meta { flex: 1; min-width: 0; font-size: 12px; color: var(--text-soft); background: var(--bg-soft); border-radius: 8px; padding: 7px 10px; }
+.track-meta-row .btn { flex-shrink: 0; }
 .track-editor { border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; background: var(--bg); }
 .track-editor-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .track-editor-head h4 { margin: 0; font-size: 13px; }
