@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0f172a">
+  <title>HandBrake Queue</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+            <path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>HandBrake Queue</h1>
+          <p class="subtitle">Cola de codificación 4K → MKV</p>
+        </div>
+      </div>
+      <nav class="nav" aria-label="Secciones">
+        <button class="nav-btn active" data-view="queue" id="navQueue">
+          <span>Cola</span><span class="pill" id="queueCount">0</span>
+        </button>
+        <button class="nav-btn" data-view="history" id="navHistory">
+          <span>Historial</span><span class="pill" id="historyCount">0</span>
+        </button>
+      </nav>
+      <div class="top-status">
+        <span class="badge badge-hb" id="handbrakeBadge" title="Versión de HandBrakeCLI">HandBrakeCLI —</span>
+        <span class="badge badge-state" id="queueStateBadge">Cola detenida</span>
+      </div>
+    </header>
+
+    <main class="main" id="main">
+      <!-- VISTA COLA -->
+      <section class="view" id="viewQueue">
+        <div class="view-head">
+          <div>
+            <h2>Cola de trabajos</h2>
+            <p class="muted" id="queueSubtitle">Sin trabajos pendientes</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-ghost" id="btnReorderHint" hidden></button>
+            <button class="btn btn-primary" id="btnNewJob">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              Nuevo trabajo
+            </button>
+            <button class="btn btn-success" id="btnStartQueue">Iniciar cola</button>
+            <button class="btn btn-warn" id="btnPauseQueue" hidden>Pausar cola</button>
+          </div>
+        </div>
+
+        <div class="workspace" id="queueWorkspace">
+          <div class="pane list-pane queue-pane">
+            <div class="pane-head">
+              <span id="queueListTitle">Trabajos</span>
+              <span class="muted" id="queueListHint"></span>
+            </div>
+            <div class="job-list" id="queueList"></div>
+          </div>
+          <div class="pane detail-pane" id="queueDetailPane">
+            <div class="detail-empty" id="queueDetailEmpty">
+              <div class="empty-art">🎞️</div>
+              <h3>Selecciona un trabajo</h3>
+              <p class="muted">Consulta su resumen, estadísticas y registro de actividad, o crea un trabajo nuevo.</p>
+            </div>
+            <div id="queueDetail" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA HISTORIAL -->
+      <section class="view" id="viewHistory" hidden>
+        <div class="view-head">
+          <div>
+            <h2>Historial de trabajos</h2>
+            <p class="muted" id="historySubtitle">Trabajos finalizados</p>
+          </div>
+          <div class="view-actions history-filters">
+            <input type="search" id="historySearch" class="input input-search" placeholder="Buscar por nombre o ruta…" autocomplete="off">
+            <select id="historyStatusFilter" class="input input-select" aria-label="Filtrar por estado">
+              <option value="all">Todos los estados</option>
+              <option value="completed">Completados</option>
+              <option value="failed">Fallidos</option>
+              <option value="cancelled">Cancelados</option>
+              <option value="interrupted">Interrumpidos</option>
+            </select>
+          </div>
+        </div>
+        <div class="workspace" id="historyWorkspace">
+          <div class="pane list-pane history-pane">
+            <div class="pane-head">
+              <span id="historyListTitle">Historial</span>
+              <span class="muted" id="historyListHint"></span>
+            </div>
+            <div class="job-list" id="historyList"></div>
+          </div>
+          <div class="pane detail-pane" id="historyDetailPane">
+            <div class="detail-empty" id="historyDetailEmpty">
+              <div class="empty-art">🗂️</div>
+              <h3>Historial vacío</h3>
+              <p class="muted">Los trabajos terminados aparecerán aquí con su detalle completo y su log.</p>
+            </div>
+            <div id="historyDetail" hidden></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>HandBrake Queue</span>
+      <span class="foot-sep">·</span>
+      <span id="appVersion">v—</span>
+      <span class="foot-hb" id="footerHandbrake"></span>
+    </footer>
+  </div>
+
+  <div class="modal-backdrop" id="jobModalBackdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="jobModalTitle">
+      <div class="modal-head">
+        <h3 id="jobModalTitle">Nuevo trabajo</h3>
+        <button class="icon-btn" id="jobModalClose" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="jobForm" class="modal-body" novalidate>
+        <div class="form-error" id="jobFormError" hidden></div>
+
+        <div class="field">
+          <div class="field-label-row">
+            <label class="field-label" for="inputDisplay">Archivo de entrada</label>
+            <button type="button" class="btn btn-small btn-ghost" id="btnBrowseInput">Elegir archivo</button>
+          </div>
+          <input class="input" id="inputDisplay" type="text" readonly placeholder="Ningún archivo seleccionado">
+          <input type="hidden" id="inputValue">
+          <div class="file-browser" id="fileBrowser" hidden>
+            <div class="browser-head">
+              <button type="button" class="btn btn-small btn-ghost" id="browserUp">↑ Subir</button>
+              <span class="browser-path" id="browserPath">/</span>
+              <button type="button" class="btn btn-small btn-ghost" id="browserClose">Cerrar</button>
+            </div>
+            <div class="browser-list" id="browserList"></div>
+          </div>
+          <p class="hint">Origen: <code id="sourcePrefixLabel">/media/4K</code> (solo lectura)</p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="outputValue">Archivo de salida</label>
+          <div class="output-row">
+            <span class="path-prefix" id="destPrefixLabel">/media/converted/</span>
+            <input class="input" id="outputValue" type="text" placeholder="Nombre.CRF20.light.mkv" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field-label-row compact">
+            <p class="hint">Debe terminar en <code>.mkv</code> y no puede sobrescribir un archivo existente.</p>
+            <button type="button" class="btn btn-small btn-ghost" id="btnResetOutput">Nombre por defecto</button>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="crfValue">CRF (calidad constante)</label>
+            <div class="crf-row">
+              <input class="input input-num" id="crfValue" type="number" min="0" max="51" step="0.1" required>
+              <input id="crfRange" type="range" min="10" max="35" step="0.1" aria-label="CRF (deslizador)">
+            </div>
+            <p class="hint">Por defecto del preset: <strong id="defaultCrfHint">20</strong>. Menor = más calidad y tamaño.</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Denoise NLMeans</span>
+          <div class="denoise-grid" id="denoiseGrid">
+            <label class="denoise-opt"><input type="radio" name="denoise" value="off"><span class="denoise-card"><strong>Off</strong><small>Desactivado (--no-nlmeans)</small></span></label>
+            <label class="denoise-opt"><input type="radio" name="denoise" value="light"><span class="denoise-card"><strong>Light</strong><small>NLMeans Light · film</small></span></label>
+            <label class="denoise-opt"><input type="radio" name="denoise" value="medium"><span class="denoise-card"><strong>Medium</strong><small>NLMeans Medium · film</small></span></label>
+            <label class="denoise-opt"><input type="radio" name="denoise" value="strong"><span class="denoise-card"><strong>Strong</strong><small>NLMeans Strong · film</small></span></label>
+          </div>
+          <p class="hint">Tune fijo en <code>film</code>. El resto del preset no se modifica.</p>
+        </div>
+
+        <details class="command-preview">
+          <summary>Ver comando HandBrakeCLI efectivo</summary>
+          <pre id="commandPreview"></pre>
+        </details>
+
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" id="jobModalCancel">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="jobModalSubmit">Añadir a la cola</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

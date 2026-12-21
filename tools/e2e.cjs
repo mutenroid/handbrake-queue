@@ -1,0 +1,146 @@
+'use strict';
+/* Prueba E2E + capturas. Uso:
+ *   NODE_PATH=/workspace/nashub/node_modules PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+ *     BASE_URL=http://127.0.0.1:30602 node tools/e2e.cjs
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:30527';
+const OUT = process.env.SHOTS_DIR || path.join(__dirname, '..', 'docs', 'screenshots');
+fs.mkdirSync(OUT, { recursive: true });
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(`ASSERT: ${msg}`);
+}
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'es-ES' });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('dialog', (d) => d.accept());
+
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.topbar');
+  const footer = await page.locator('.foot').innerText();
+  assert(/HandBrake Queue/.test(footer) && /v0\.1\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
+  await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
+
+  // Crear primer trabajo mediante la interfaz
+  await page.click('#btnNewJob');
+  await page.waitForSelector('#jobModalBackdrop:not([hidden])');
+  await page.waitForSelector('#browserList .browser-item');
+  await page.screenshot({ path: path.join(OUT, '02-nuevo-trabajo.png') });
+  await page.locator('#browserList .browser-item', { hasText: 'Children Of Men' }).click();
+  await page.fill('#crfValue', '22');
+  await page.locator('input[name="denoise"][value="medium"]').check({ force: true });
+  const outVal = await page.inputValue('#outputValue');
+  assert(/Children Of Men 2006 2160p\.CRF22\.medium\.mkv/.test(outVal), `salida por defecto: ${outVal}`);
+  await page.click('#jobModalSubmit');
+  await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
+  await page.waitForSelector('#queueList .job-row');
+  await page.waitForFunction(() => /3840x2160 storage/.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 5000 });
+
+  // Segundo trabajo vía UI (off denoise)
+  await page.click('#btnNewJob');
+  await page.locator('#browserList .browser-item', { hasText: 'Rocky 1976' }).click();
+  await page.fill('#crfValue', '20');
+  await page.locator('input[name="denoise"][value="off"]').check({ force: true });
+  await page.screenshot({ path: path.join(OUT, '03-nuevo-trabajo-off.png') });
+  await page.click('#jobModalSubmit');
+  await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
+  await page.waitForFunction(() => document.querySelectorAll('#queueList .job-row').length === 2);
+
+  // Seleccionar el primero y ver Summary
+  await page.locator('#queueList .job-row', { hasText: 'Children Of Men' }).click();
+  await page.waitForSelector('#queueDetail .detail');
+  await page.screenshot({ path: path.join(OUT, '04-cola-summary.png') });
+  const detailText = await page.locator('#queueDetail').innerText();
+  assert(/NLMeans Medium/.test(detailText), 'summary debe mostrar NLMeans Medium');
+  assert(/Opus/.test(detailText), 'summary debe mostrar audio Opus');
+
+  // Editar pendiente desde detalle
+  await page.locator('#queueDetail [data-action="edit"]').click();
+  await page.waitForSelector('#jobModalBackdrop:not([hidden])');
+  await page.fill('#crfValue', '21.5');
+  await page.click('#jobModalSubmit');
+  await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
+  await page.waitForFunction(() => /Constant Quality 21\.5 \(RF\)/.test(document.querySelector('#queueDetail')?.innerText || ''));
+
+  // Iniciar cola: manual
+  await page.click('#btnStartQueue');
+  await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 6000 });
+  await page.click('#queueDetail [data-tab="statistics"]');
+  await page.waitForFunction(() => /Start Time/.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(OUT, '05-cola-statistics.png') });
+
+  // Pausar trabajo y reanudar
+  await page.click('#queueDetail [data-action="pause"]');
+  await page.waitForFunction(() => /pausado/i.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(OUT, '06-cola-pausado.png') });
+  await page.click('#queueDetail [data-action="resume"]');
+  await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
+
+  // Activity Log
+  await page.click('#queueDetail [data-tab="log"]');
+  await page.waitForFunction(() => /fake flags/.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 4000 });
+  await page.screenshot({ path: path.join(OUT, '07-cola-log.png') });
+
+  // Esperar a que terminen los dos trabajos (el segundo es más corto: fake 5s cada uno)
+  await page.waitForFunction(() => document.querySelectorAll('#queueList .job-row').length === 0, null, { timeout: 15000 });
+  await page.click('#navHistory');
+  await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length >= 2, null, { timeout: 5000 });
+  await page.screenshot({ path: path.join(OUT, '08-historial.png') });
+  await page.locator('#historyList .job-row').first().click();
+  await page.waitForSelector('#historyDetail .detail');
+  await page.click('#historyDetail [data-tab="statistics"]');
+  await page.waitForFunction(() => /File Size/.test(document.querySelector('#historyDetail')?.innerText || ''));
+  await page.screenshot({ path: path.join(OUT, '09-historial-detalle.png') });
+  const histText = await page.locator('#historyDetail').innerText();
+  assert(/completado/i.test(histText), 'detalle de historial debe mostrar Completado');
+  assert(/Duplicar como nuevo/.test(histText), 'acciones de historial');
+
+  // Duplicar -> vuelve a cola con pendiente sin iniciar
+  await page.click('#historyDetail [data-action="duplicate"]');
+  await page.waitForFunction(() => !document.querySelector('#viewQueue').hidden, null, { timeout: 4000 });
+  await page.waitForSelector('#queueList .job-row');
+
+  // Búsqueda y filtros de historial
+  await page.click('#navHistory');
+  await page.fill('#historySearch', 'Rocky');
+  await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length === 1);
+  assert(/Rocky/.test(await page.locator('#historyList').innerText()), 'filtro de búsqueda');
+  await page.fill('#historySearch', '');
+
+  // Móvil: cola + detalle + footer
+  const mobile = await ctx.newPage();
+  await mobile.setViewportSize({ width: 390, height: 844 });
+  await mobile.goto(BASE, { waitUntil: 'networkidle' });
+  await mobile.waitForSelector('.topbar');
+  await mobile.screenshot({ path: path.join(OUT, '10-movil-cola.png') });
+  await mobile.locator('#queueList .job-row').first().click();
+  await mobile.waitForSelector('#queueDetail .detail');
+  await mobile.waitForFunction(() => document.body.classList.contains('mobile-detail'));
+  await mobile.screenshot({ path: path.join(OUT, '11-movil-detalle.png') });
+  const mfoot = await mobile.locator('.foot').innerText();
+  assert(/HandBrake Queue/.test(mfoot), 'footer móvil');
+  await mobile.click('#queueDetail [data-action="back"]');
+  await mobile.waitForFunction(() => !document.body.classList.contains('mobile-detail'));
+
+  // Limpiar el pendiente duplicado para dejar el entorno de prueba limpio
+  const st = await (await ctx.request.get(`${BASE}/api/state`)).json();
+  for (const j of st.queue.filter((x) => x.status === 'pending')) {
+    await ctx.request.delete(`${BASE}/api/jobs/${j.id}`);
+  }
+
+  if (errors.length) throw new Error(`Errores de navegador:\n${errors.join('\n')}`);
+  console.log('E2E OK · capturas en', OUT);
+  await browser.close();
+})().catch((err) => { console.error(err); process.exit(1); });

@@ -1,0 +1,46 @@
+services:
+  web:
+    image: node:26-trixie-slim
+    mem_limit: 6g
+    user: "568:568"
+    working_dir: /app
+    command: ["node", "server.cjs"]
+    environment:
+      PORT: "8080"
+      DATA_DIR: /data
+      SOURCE_DIR: /media/4K
+      DEST_DIR: /media/converted
+      SOURCE_LABEL: /media/4K
+      DEST_LABEL: /media/converted
+      PUBLIC_DIR: /app/public
+      PRESET_FILE: /app/presets/handbrake-preset.json
+      PRESET_NAME: "NAS H.265 MKV 2160p60 Opus PSY-RD 0"
+      BIN_DIR: /app/bin
+      HANDBRAKE_VERSION: "__HB_VERSION__"
+      VERSION: "__VERSION__"
+      TZ: Europe/Madrid
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      HOME: /data/tmp
+    restart: unless-stopped
+    ports:
+      - target: 8080
+        published: 30527
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /mnt/apps/opencode/deploy/handbrake-queue/app
+        target: /app
+        read_only: true
+      - type: bind
+        source: /mnt/apps/opencode/deploy/handbrake-queue/data
+        target: /data
+        read_only: false
+      - type: bind
+        source: /mnt/tank/media/collection/download/4K
+        target: /media/4K
+        read_only: true
+      - type: bind
+        source: /mnt/tank/media/collection/download/converted
+        target: /media/converted
+        read_only: false

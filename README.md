@@ -1,0 +1,199 @@
+# HandBrake Queue
+
+Gestor web de cola para **HandBrakeCLI 1.12.0** en el NAS. Prepara y ejecuta
+codificaciones 4K usando el preset **«NAS H.265 MKV 2160p60 Opus PSY-RD 0»**
+sin tocar la interfaz gráfica de HandBrake, permitiendo ajustar por trabajo
+solo el **CRF** y el **denoise NLMeans**.
+
+![Cola y resumen](docs/screenshots/04-cola-summary.png)
+
+## Qué hace
+
+- **Origen**: navega por `/media/4K` (host
+  `/mnt/tank/media/collection/download/4K`, solo lectura).
+- **Destino**: `/media/converted` (host
+  `/mnt/tank/media/collection/download/converted`, escritura).
+- **Preset**: se importa `presets/handbrake-preset.json` y se selecciona
+  `NAS H.265 MKV 2160p60 Opus PSY-RD 0`. No se modifica el archivo del preset:
+  solo se añaden overrides en la línea de comandos.
+- **Ajustes por trabajo**:
+  - CRF numérico (por defecto `20.0`, rango 0–51).
+  - Denoise `off`, `light`, `medium` o `strong`; tune fijo `film`.
+  - `off` se traduce en `--no-nlmeans`, porque el preset trae NLMeans activo.
+  - El resto de ajustes del preset (x265 10-bit, slow, main10, Opus, subtítulos,
+    opciones avanzadas x265, etc.) se conservan intactos.
+- **Nombre de salida editable**; por defecto
+  `<original>.CRF<crf>.<off|light|medium|strong>.mkv`. Nunca sobrescribe: si el
+  archivo existe se rechaza y hay que elegir otro nombre.
+- **Cola manual**: los trabajos nuevos no se ejecutan hasta pulsar **Iniciar
+  cola**. Se pueden añadir, quitar, reordenar y editar pendientes mientras otro
+  trabajo está codificando.
+- **Pausa nativa de HandBrakeCLI**: el trabajo activo se pausa y reanuda por
+  `stdin` (`p` / `r`), sin `--no-stdin`. Cancelar envía `q` y limpia el parcial.
+- **Historial**: todos los trabajos finalizados (completados, fallidos,
+  cancelados, interrumpidos) con resumen, estadísticas, log completo,
+  duplicar como nuevo y eliminar del historial (sin borrar el MKV).
+- **Detalle por trabajo**: pestañas Summary, Statistics y Activity Log, con los
+  mismos datos que muestra HandBrake (preset, origen, título, destino,
+  dimensiones, vídeo, audio, subtítulos, opciones avanzadas, tiempos, tamaño,
+  progreso, FPS, ETA y log en vivo).
+- **Móvil primero**, tema claro/oscuro automático y pie de versión
+  `HandBrake Queue · v0.1.0` con la versión de HandBrakeCLI.
+
+![Historial](docs/screenshots/09-historial-detalle.png)
+![Móvil](docs/screenshots/11-movil-detalle.png)
+
+## Arquitectura
+
+```
+Navegador (HTML + CSS + JS sin build)
+   │ /api/...  (mismo origen)
+   ▼
+handbrake-queue (Node 26, un contenedor, :30527)
+   ├── data/queue.json + data/history.json   (escritura atómica)
+   ├── data/logs/<job>.log                   (Activity Log)
+   ├── data/cache/meta/*.json                (título escaneado)
+   └── HandBrakeCLI 1.12.0 + libs (Flatpak oficial autocontenido)
+         ├── --preset-import-file … -Z "NAS H.265 MKV 2160p60 Opus PSY-RD 0"
+         ├── --no-nlmeans | --nlmeans=<nivel> --nlmeans-tune film
+         ├── -q <crf> --json
+         └── -i /media/4K/… -o /media/converted/.<salida>.part.mkv → rename
+```
+
+Un único proceso Node sirve la SPA y la API con `node:http`, sin framework ni
+dependencias de ejecución. HandBrakeCLI se lanza con `spawn` y argumentos
+separados (nunca shell). El JSON de `--json` se imprime en formato «pretty» de
+varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
+`Version` y `JSON Title Set`.
+
+### Ficheros
+
+- `server.cjs`: API, cola persistente, escaneo de títulos, ejecución y logs.
+- `lib/command.js`: construcción de argumentos (`--no-nlmeans`, `--nlmeans=`,
+  `-q`, `--json`, etc.).
+- `lib/preset.js`: carga y resumen del preset oficial.
+- `lib/paths.js`: validación de rutas, CRF, denoise y nombres de salida.
+- `lib/logparse.js`: parser de bloques JSON de HandBrakeCLI.
+- `lib/scan.js`: normalización de metadatos del título.
+- `lib/summary.js`: resumen efectivo y estadísticas para la interfaz.
+- `public/`: SPA móvil (sin paso de compilación).
+- `presets/handbrake-preset.json`: preset original (sin modificar).
+- `vendor/`: HandBrakeCLI 1.12.0 autocontenido (no versionado en Git; se
+  regenera con `scripts/fetch-handbrake.sh`).
+- `scripts/fetch-handbrake.sh`: descarga la última release oficial (o una
+  concreta), verifica SHA256 y empaqueta CLI + loader + bibliotecas.
+- `scripts/deploy.sh`: copia el artefacto a `/deploy/handbrake-queue/app`.
+- `deploy/compose.yaml`: un servicio `node:26-trixie-slim`, `mem_limit: 6g`.
+
+### Recuperación
+
+- Al arrancar, la cola queda detenida (siempre se reanuda a mano).
+- Un trabajo que estuviera codificando o pausado al reiniciar se marca como
+  **interrumpido**, se mueve al historial y se elimina su `.part.mkv`.
+- Los pendientes, el historial y los logs se conservan entre reinicios y
+  despliegues.
+
+## API
+
+| Método | Ruta | Uso |
+|---|---|---|
+| `GET` | `/api/health` | Estado, versión de la app y de HandBrakeCLI |
+| `GET` | `/api/config` | Preset, defaults, opciones y etiquetas de rutas |
+| `GET` | `/api/state` | Cola, trabajo activo, contadores y estado de la cola |
+| `GET` | `/api/files?path=` | Listado de carpetas/vídeos de `/media/4K` |
+| `POST` | `/api/jobs` | Crea trabajo pendiente (`input`, `output?`, `crf`, `denoise`) |
+| `PATCH` | `/api/jobs/:id` | Edita un trabajo pendiente |
+| `DELETE` | `/api/jobs/:id` | Quita un trabajo pendiente |
+| `POST` | `/api/queue/start` | Inicia/reanuda la cola manualmente |
+| `POST` | `/api/queue/pause` | Pausa la cola (no inicia nuevos pendientes) |
+| `POST` | `/api/queue/reorder` | Reordena pendientes (`{ ids: [...] }`) |
+| `POST` | `/api/jobs/:id/pause` | Pausa el trabajo activo (`p`) |
+| `POST` | `/api/jobs/:id/resume` | Reanuda el trabajo activo (`r`) |
+| `POST` | `/api/jobs/:id/cancel` | Cancela el trabajo activo y limpia el parcial |
+| `GET` | `/api/jobs/:id` | Detalle completo de un trabajo (cola o historial) |
+| `GET` | `/api/jobs/:id/log` | Log de actividad (`?download=1` para descargar) |
+| `GET` | `/api/history` | Trabajos finalizados |
+| `POST` | `/api/history/:id/duplicate` | Duplica en cola como pendiente |
+| `DELETE` | `/api/history/:id` | Elimina registro y log (nunca el MKV) |
+| `GET` | `/api/handbrake/latest` | Consulta la última release de HandBrake en GitHub |
+
+## Actualizar HandBrakeCLI
+
+El proyecto fija la versión en `handbrake.version` (actualmente `1.12.0`) y el
+README del contenedor muestra la versión activa en `/api/health` y en el pie.
+
+```sh
+# última release oficial de HandBrake (GitHub)
+scripts/fetch-handbrake.sh
+
+# o una versión concreta
+scripts/fetch-handbrake.sh 1.12.0
+
+# empaquetar y desplegar la app con el nuevo binario
+scripts/deploy.sh --apply
+```
+
+El script:
+
+1. Consulta la última release de `HandBrake/HandBrake` si no se indica versión.
+2. Descarga el Flatpak oficial `HandBrake-<versión>-x86_64.flatpak` y verifica
+   su SHA256 contra el digest publicado por GitHub.
+3. Extrae `HandBrakeCLI` y el runtime `org.gnome.Platform` necesario (Flathub),
+   empaqueta el loader y las bibliotecas en `vendor/hb`, y crea el lanzador
+   `vendor/bin/handbrake-cli`.
+4. Comprueba `--version` y que el preset del proyecto se importa correctamente.
+5. Sustituye `vendor/` de forma atómica y conserva la copia anterior en
+   `.cache/tools/handbrake/<versión>/previous-vendor`.
+
+Antes de actualizar, vacía o pausa la cola: si hay una codificación en curso,
+el reinicio la marcaría como interrumpida. La actualización no cambia el preset
+ni los datos de la cola/historial.
+
+## Desarrollo y pruebas
+
+```sh
+node --test test/                       # unitarias + integración con HandBrakeCLI falso
+NODE_PATH=/workspace/nashub/node_modules PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+  BASE_URL=http://127.0.0.1:30602 node tools/e2e.cjs
+
+# prueba real de HandBrakeCLI (requiere vendor/ descargado)
+scripts/fetch-handbrake.sh 1.12.0
+```
+
+Variables de entorno útiles:
+
+| Variable | Defecto | Uso |
+|---|---|---|
+| `PORT` | `8080` | Puerto HTTP |
+| `DATA_DIR` | `/data` | Cola, historial, logs y caché |
+| `SOURCE_DIR` | `/media/4K` | Carpeta de origen |
+| `DEST_DIR` | `/media/converted` | Carpeta de destino |
+| `SOURCE_LABEL` / `DEST_LABEL` | `/media/4K` / `/media/converted` | Rutas mostradas |
+| `PRESET_FILE` | `presets/handbrake-preset.json` | Paquete de presets |
+| `PRESET_NAME` | `NAS H.265 MKV 2160p60 Opus PSY-RD 0` | Preset activo |
+| `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
+| `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
+| `VERSION` | `0.1.0` | Versión de la app (compose) |
+| `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
+
+## Despliegue
+
+Puerto `30527`, contenedor `node:26-trixie-slim`, usuario `568:568`.
+
+Montajes:
+
+| Host | Contenedor | Modo |
+|---|---|---|
+| `/mnt/apps/opencode/deploy/handbrake-queue/app` | `/app` | ro |
+| `/mnt/apps/opencode/deploy/handbrake-queue/data` | `/data` | rw |
+| `/mnt/tank/media/collection/download/4K` | `/media/4K` | ro |
+| `/mnt/tank/media/collection/download/converted` | `/media/converted` | rw |
+
+```sh
+scripts/deploy.sh --apply
+ssh nas-deploy logs handbrake-queue 80
+curl -fsS http://192.168.1.17:30527/api/health
+```
+
+Tarjeta en NasHub: **HandBrake Queue** · `http://192.168.1.17:30527` ·
+`healthPath: /api/health` · `probeKind: http`.
