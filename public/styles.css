@@ -318,6 +318,26 @@ input[type="range"] { accent-color: var(--accent); }
 .denoise-opt input:focus-visible + .denoise-card { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 
 .file-browser { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg); }
+.input-small { padding: 4px 7px; font-size: 12px; width: auto; }
+.browser-tools { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-bottom: 1px solid var(--border-soft); background: var(--bg); flex-wrap: wrap; font-size: 12px; color: var(--text-soft); }
+.browser-tools label { font-weight: 600; }
+.scan-status { font-size: 12.5px; border: 1px solid var(--border); background: var(--bg-soft); color: var(--text-soft); border-radius: 9px; padding: 9px 11px; }
+.scan-status.error { background: var(--red-soft); border-color: transparent; color: var(--red); }
+.scan-status.scanning { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.track-editors { display: flex; flex-direction: column; gap: 10px; }
+.track-meta { font-size: 12px; color: var(--text-soft); background: var(--bg-soft); border-radius: 8px; padding: 7px 10px; }
+.track-editor { border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; background: var(--bg); }
+.track-editor-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.track-editor-head h4 { margin: 0; font-size: 13px; }
+.track-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+.track-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg-elev); }
+.track-row.selected { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent-soft) 45%, var(--bg-elev)); }
+.track-row-info { flex: 1; min-width: 0; }
+.track-row-name { font-size: 12.5px; font-weight: 650; overflow-wrap: anywhere; }
+.track-row-detail { font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; margin-top: 1px; }
+.track-badge { display: inline-block; min-width: 22px; font-family: var(--mono); font-size: 11px; color: var(--text-muted); margin-right: 4px; }
+.track-row .btn { flex-shrink: 0; min-width: 62px; justify-content: center; }
+.track-empty { font-size: 12px; color: var(--text-muted); padding: 8px 4px; }
 .browser-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-bottom: 1px solid var(--border-soft); background: var(--bg-soft); }
 .browser-path { flex: 1; font-family: var(--mono); font-size: 11.5px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-list { max-height: 220px; overflow-y: auto; padding: 5px; display: flex; flex-direction: column; gap: 2px; }

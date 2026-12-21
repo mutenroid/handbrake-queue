@@ -27,7 +27,7 @@ function assert(cond, msg) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.2\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.3\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -47,12 +47,39 @@ function assert(cond, msg) {
   await page.click('#btnNewJob');
   await page.waitForSelector('#jobModalBackdrop:not([hidden])');
   await page.waitForSelector('#browserList .browser-item');
-  await page.screenshot({ path: path.join(OUT, '02-nuevo-trabajo.png') });
+  assert((await page.inputValue('#browserSort')) === 'name', 'orden por nombre por defecto');
+  assert(/Ascendente/.test(await page.locator('#browserOrder').innerText()), 'sentido ascendente por defecto');
+  await page.selectOption('#browserSort', 'mtime');
+  await page.waitForTimeout(150);
+  await page.click('#browserOrder');
+  await page.waitForFunction(() => /Descendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
+  await page.waitForTimeout(150);
+  await page.selectOption('#browserSort', 'name');
+  await page.waitForTimeout(150);
+  await page.click('#browserOrder');
+  await page.waitForFunction(() => /Ascendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
+  await page.waitForTimeout(150);
+
   await page.locator('#browserList .browser-item', { hasText: 'Children Of Men' }).click();
+  await page.waitForSelector('#trackEditors:not([hidden])');
+  assert((await page.locator('#audioTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de audio');
+  assert((await page.locator('#subtitleTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de subtítulos');
+  const tracksText = await page.locator('#trackEditors').innerText();
+  for (const needle of ['English DTS 5.1', 'Français AC3 2.0', 'SDH', 'Forzados', '48000 Hz', 'PGS', 'Capítulos: 2']) {
+    assert(tracksText.includes(needle), `editor de pistas debe mostrar "${needle}": ${tracksText.slice(0, 500)}`);
+  }
+  // Quitar/añadir pistas: añadir audio 2 y quitar subtítulo 2 (spa)
+  await page.click('[data-track-toggle="audio"][data-track="2"]');
+  await page.waitForFunction(() => /2 de 2 seleccionadas/.test(document.querySelector('#audioTrackCount')?.textContent || ''));
+  await page.click('[data-track-toggle="subtitle"][data-track="2"]');
+  await page.waitForFunction(() => /1 de 2 seleccionada/.test(document.querySelector('#subtitleTrackCount')?.textContent || ''));
+  const previewText = await page.locator('#commandPreview').textContent();
+  assert(/-a 1,2 -E opus -B 256 -6 7point1 --keep-aname -s 1 --keep-subname --markers/.test(previewText), `preview: ${previewText}`);
   await page.fill('#crfValue', '22');
   await page.locator('input[name="denoise"][value="medium"]').check({ force: true });
   const outVal = await page.inputValue('#outputValue');
   assert(/Children Of Men 2006 2160p\.CRF22\.medium\.mkv/.test(outVal), `salida por defecto: ${outVal}`);
+  await page.screenshot({ path: path.join(OUT, '02-nuevo-trabajo.png') });
   await page.click('#jobModalSubmit');
   await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
   await page.waitForSelector('#queueList .job-row');
@@ -60,9 +87,12 @@ function assert(cond, msg) {
 
   // Segundo trabajo vía UI (off denoise)
   await page.click('#btnNewJob');
+  await page.waitForSelector('#browserList .browser-item');
   await page.locator('#browserList .browser-item', { hasText: 'Rocky 1976' }).click();
+  await page.waitForSelector('#trackEditors:not([hidden])');
   await page.fill('#crfValue', '20');
   await page.locator('input[name="denoise"][value="off"]').check({ force: true });
+  await page.waitForFunction(() => /--no-nlmeans/.test(document.querySelector('#commandPreview')?.textContent || ''));
   await page.screenshot({ path: path.join(OUT, '03-nuevo-trabajo-off.png') });
   await page.click('#jobModalSubmit');
   await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
@@ -75,14 +105,19 @@ function assert(cond, msg) {
   const detailText = await page.locator('#queueDetail').innerText();
   assert(/NLMeans Medium/.test(detailText), 'summary debe mostrar NLMeans Medium');
   assert(/Opus/.test(detailText), 'summary debe mostrar audio Opus');
+  assert(/Chapter Markers \(siempre\)/.test(detailText), 'summary debe mostrar capítulos siempre');
+  assert(/English DTS 5\.1/.test(detailText) && /Français AC3 2\.0/.test(detailText), 'summary debe mostrar las pistas de audio elegidas');
+  assert(/SDH/.test(detailText) && !/Forzados/.test(detailText), 'summary debe mostrar las pistas de subtítulos elegidas');
 
   // Editar pendiente desde detalle
   await page.locator('#queueDetail [data-action="edit"]').click();
   await page.waitForSelector('#jobModalBackdrop:not([hidden])');
-  await page.fill('#crfValue', '21.5');
+  await page.waitForSelector('#trackEditors:not([hidden])');
+  await page.fill('#crfValue', '21');
   await page.click('#jobModalSubmit');
   await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
-  await page.waitForFunction(() => /Constant Quality 21\.5 \(RF\)/.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.waitForFunction(() => /Constant Quality 21 \(RF\)/.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.waitForFunction(() => /SDH/.test(document.querySelector('#queueDetail')?.innerText || '') && !/Forzados/.test(document.querySelector('#queueDetail')?.innerText || ''));
 
   // Iniciar cola: manual
   await page.click('#btnStartQueue');

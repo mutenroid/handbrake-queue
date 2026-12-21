@@ -30,17 +30,18 @@ test('salida: extensión .mkv y nombre por defecto con denoise', () => {
   assert.equal(validateOutputRel('Sub/Pelicula.mkv'), 'Sub/Pelicula.mkv');
   assert.throws(() => validateOutputRel('Pelicula.mp4'), /\.mkv/);
   assert.equal(defaultOutputName('carpeta/Mi Peli (2001).mkv', 20, 'light'), 'Mi Peli (2001).CRF20.light.mkv');
-  assert.equal(defaultOutputName('Peli.2160p.mkv', 22.5, 'off'), 'Peli.2160p.CRF22.5.off.mkv');
+  assert.equal(defaultOutputName('Peli.2160p.mkv', 22, 'off'), 'Peli.2160p.CRF22.off.mkv');
 });
 
-test('CRF y denoise válidos', () => {
+test('CRF entero 15-25 y denoise válidos', () => {
   assert.equal(normalizeCrf('20'), 20);
-  assert.equal(normalizeCrf('20.55'), 20.55);
-  assert.equal(normalizeCrf(0), 0);
-  assert.equal(normalizeCrf(51), 51);
-  assert.throws(() => normalizeCrf(51.1), /entre 0 y 51/);
-  assert.throws(() => normalizeCrf(-1), /entre 0 y 51/);
-  assert.throws(() => normalizeCrf('abc'), /inválido/);
+  assert.equal(normalizeCrf(15), 15);
+  assert.equal(normalizeCrf(25), 25);
+  assert.throws(() => normalizeCrf(14), /entre 15 y 25/);
+  assert.throws(() => normalizeCrf(26), /entre 15 y 25/);
+  assert.throws(() => normalizeCrf(22.5), /entero/);
+  assert.throws(() => normalizeCrf(20.55), /entero/);
+  assert.throws(() => normalizeCrf('abc'), /entero/);
   for (const d of ['off', 'light', 'medium', 'strong']) assert.equal(normalizeDenoise(d), d);
   assert.equal(normalizeDenoise('OFF'), 'off');
   assert.throws(() => normalizeDenoise('hqdn3d'), /denoise inválido/);

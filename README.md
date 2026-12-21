@@ -2,8 +2,9 @@
 
 Gestor web de cola para **HandBrakeCLI 1.12.0** en el NAS. Prepara y ejecuta
 codificaciones 4K usando el preset **«NAS H.265 MKV 2160p60 Opus PSY-RD 0»**
-sin tocar la interfaz gráfica de HandBrake, permitiendo ajustar por trabajo
-solo el **CRF** y el **denoise NLMeans**.
+sin tocar la interfaz gráfica de HandBrake, permitiendo ajustar por trabajo el
+**CRF**, el **denoise NLMeans** y la **selección de pistas de audio y
+subtítulos**, conservando siempre los capítulos del original.
 
 ![Cola y resumen](docs/screenshots/04-cola-summary.png)
 
@@ -17,11 +18,19 @@ solo el **CRF** y el **denoise NLMeans**.
   `NAS H.265 MKV 2160p60 Opus PSY-RD 0`. No se modifica el archivo del preset:
   solo se añaden overrides en la línea de comandos.
 - **Ajustes por trabajo**:
-  - CRF numérico (por defecto `20.0`, rango 0–51).
+  - CRF **entero**, por defecto `20`, rango **15–25** (pasos de 1).
   - Denoise `off`, `light`, `medium` o `strong`; tune fijo `film`.
   - `off` se traduce en `--no-nlmeans`, porque el preset trae NLMeans activo.
   - El resto de ajustes del preset (x265 10-bit, slow, main10, Opus, subtítulos,
     opciones avanzadas x265, etc.) se conservan intactos.
+- **Navegador de origen ordenable** por nombre o fecha de modificación,
+  ascendente o descendente (carpetas primero), mostrando tamaño y fecha.
+- **Escaneo al seleccionar el archivo**: detecta pistas de audio y subtítulos
+  con sus nombres y características (idioma, códec/formato, canales, frecuencia,
+  bitrate, fuente) y muestra editores para **añadir o quitar** pistas de audio y
+  de subtítulos antes de crear el trabajo.
+- **Capítulos siempre conservados**: el comando añade `--markers` y nunca
+  recorta capítulos; el resumen lo indica como `Chapter Markers (siempre)`.
 - **Nombre de salida editable**; por defecto
   `<original>.CRF<crf>.<off|light|medium|strong>.mkv`. Nunca sobrescribe: si el
   archivo existe se rechaza y hay que elegir otro nombre.
@@ -39,8 +48,9 @@ solo el **CRF** y el **denoise NLMeans**.
   progreso, FPS, ETA y log en vivo).
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.2.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.3.0` con la versión de HandBrakeCLI.
 
+![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
 ![Móvil](docs/screenshots/11-movil-detalle.png)
 
@@ -58,7 +68,10 @@ handbrake-queue (Node 26, un contenedor, :30527)
    └── HandBrakeCLI 1.12.0 + libs (Flatpak oficial autocontenido)
          ├── --preset-import-file … -Z "NAS H.265 MKV 2160p60 Opus PSY-RD 0"
          ├── --no-nlmeans | --nlmeans=<nivel> --nlmeans-tune film
-         ├── -q <crf> --json
+         ├── -q <crf>
+         ├── -a <pistas> -E opus -B 256 -6 7point1 --keep-aname
+         ├── -s <pistas> --keep-subname
+         ├── --markers --json
          └── -i /media/4K/… -o /media/converted/.<salida>.part.mkv → rename
 ```
 
@@ -77,6 +90,7 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 - `lib/paths.js`: validación de rutas, CRF, denoise y nombres de salida.
 - `lib/logparse.js`: parser de bloques JSON de HandBrakeCLI.
 - `lib/scan.js`: normalización de metadatos del título.
+- `lib/tracks.js`: selección por defecto y validación de pistas de audio/subtítulos.
 - `lib/summary.js`: resumen efectivo y estadísticas para la interfaz.
 - `public/`: SPA móvil (sin paso de compilación).
 - `presets/handbrake-preset.json`: preset original (sin modificar).
@@ -102,8 +116,9 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 | `GET` | `/api/health` | Estado, versión de la app y de HandBrakeCLI |
 | `GET` | `/api/config` | Preset, defaults, opciones y etiquetas de rutas |
 | `GET` | `/api/state` | Cola, trabajo activo, contadores y estado de la cola |
-| `GET` | `/api/files?path=` | Listado de carpetas/vídeos de `/media/4K` |
-| `POST` | `/api/jobs` | Crea trabajo pendiente (`input`, `output?`, `crf`, `denoise`) |
+| `GET` | `/api/files?path=&sort=name|mtime&order=asc|desc` | Listado ordenable de carpetas/vídeos de `/media/4K` |
+| `POST` | `/api/scan` | Escanea un archivo y devuelve título, pistas de audio/subtítulos y selección por defecto |
+| `POST` | `/api/jobs` | Crea trabajo pendiente (`input`, `output?`, `crf`, `denoise`, `audioTracks`, `subtitleTracks`) |
 | `PATCH` | `/api/jobs/:id` | Edita un trabajo pendiente |
 | `DELETE` | `/api/jobs/:id` | Quita un trabajo pendiente |
 | `POST` | `/api/queue/start` | Inicia/reanuda la cola manualmente |
@@ -177,7 +192,7 @@ Variables de entorno útiles:
 | `PRESET_NAME` | `NAS H.265 MKV 2160p60 Opus PSY-RD 0` | Preset activo |
 | `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
 | `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
-| `VERSION` | `0.2.0` | Versión de la app (compose) |
+| `VERSION` | `0.3.0` | Versión de la app (compose) |
 | `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
 
 ## Despliegue

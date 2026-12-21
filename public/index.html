@@ -202,9 +202,39 @@
               <span class="browser-path" id="browserPath">/</span>
               <button type="button" class="btn btn-small btn-ghost" id="browserClose">Cerrar</button>
             </div>
+            <div class="browser-tools">
+              <label for="browserSort">Ordenar por</label>
+              <select id="browserSort" class="input input-select input-small">
+                <option value="name">Nombre</option>
+                <option value="mtime">Fecha de modificación</option>
+              </select>
+              <button type="button" class="btn btn-small" id="browserOrder" title="Cambiar sentido del orden">↑ Ascendente</button>
+              <button type="button" class="btn btn-small btn-ghost" id="browserRefresh">↻</button>
+            </div>
             <div class="browser-list" id="browserList"></div>
           </div>
-          <p class="hint">Origen: <code id="sourcePrefixLabel">/media/4K</code> (solo lectura)</p>
+          <p class="hint">Origen: <code id="sourcePrefixLabel">/media/4K</code> (solo lectura). Al seleccionar un archivo se escanean sus pistas.</p>
+        </div>
+
+        <div class="scan-status" id="scanStatus" hidden></div>
+        <div class="track-editors" id="trackEditors" hidden>
+          <div class="track-meta" id="scanMetaLine"></div>
+          <div class="track-editor">
+            <div class="track-editor-head">
+              <h4>Pistas de audio</h4>
+              <span class="muted" id="audioTrackCount"></span>
+            </div>
+            <div class="track-list" id="audioTrackList"></div>
+            <p class="hint">Salida de cada pista seleccionada: <strong id="audioOutputHint">Opus · 256 kbps · 7point1</strong>.</p>
+          </div>
+          <div class="track-editor">
+            <div class="track-editor-head">
+              <h4>Pistas de subtítulos</h4>
+              <span class="muted" id="subtitleTrackCount"></span>
+            </div>
+            <div class="track-list" id="subtitleTrackList"></div>
+            <p class="hint">Los subtítulos seleccionados se conservan en el MKV sin quemar. Los capítulos del original se conservan siempre.</p>
+          </div>
         </div>
 
         <div class="field">
@@ -221,12 +251,12 @@
 
         <div class="form-grid">
           <div class="field">
-            <label class="field-label" for="crfValue">CRF (calidad constante)</label>
+            <label class="field-label" for="crfValue">CRF (calidad constante, entero 15–25)</label>
             <div class="crf-row">
-              <input class="input input-num" id="crfValue" type="number" min="0" max="51" step="0.1" required>
-              <input id="crfRange" type="range" min="10" max="35" step="0.1" aria-label="CRF (deslizador)">
+              <input class="input input-num" id="crfValue" type="number" min="15" max="25" step="1" required>
+              <input id="crfRange" type="range" min="15" max="25" step="1" aria-label="CRF (deslizador)">
             </div>
-            <p class="hint">Por defecto del preset: <strong id="defaultCrfHint">20</strong>. Menor = más calidad y tamaño.</p>
+            <p class="hint">Por defecto del preset: <strong id="defaultCrfHint">20</strong>. Valor entero entre 15 y 25. Menor = más calidad y tamaño.</p>
           </div>
         </div>
 

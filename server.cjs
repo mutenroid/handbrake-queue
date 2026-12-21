@@ -12,11 +12,12 @@ const {
   normalizeCrf, normalizeDenoise, defaultOutputName, safeUniqueOutputName,
   isInside, isVideoFile,
 } = require('./lib/paths');
-const { buildEncodeArgs, buildScanArgs, formatCommand } = require('./lib/command');
+const { buildEncodeArgs, buildScanArgs, formatCommand, presetAudioConfig } = require('./lib/command');
 const { loadPreset } = require('./lib/preset');
 const { normalizeTitleSet } = require('./lib/scan');
 const { createJsonBlockReader, normalizeProgress } = require('./lib/logparse');
 const { annotateJob, formatDuration, formatBytes, buildSummary } = require('./lib/summary');
+const { defaultAudioSelection, defaultSubtitleSelection, normalizeTrackSelection } = require('./lib/tracks');
 
 // ---------------------------------------------------------------- configuración
 const PORT = Number(process.env.PORT || 8080);
@@ -225,7 +226,7 @@ function configPayload() {
       { id: 'medium', label: 'Medium', detail: 'NLMeans Medium + film' },
       { id: 'strong', label: 'Strong', detail: 'NLMeans Strong + film' },
     ],
-    crf: { min: 0, max: 51, step: 0.1, default: PRESET.defaultCrf },
+    crf: { min: 15, max: 25, step: 1, default: PRESET.defaultCrf },
     limits: { maxNameBytes: 240 },
     settings: { ...settings },
     settingsDefaults: { ...DEFAULT_SETTINGS },
@@ -393,114 +394,124 @@ function metaCachePath(inputRel, st) {
   return { key, file: path.join(META_CACHE_DIR, `${key}.json`) };
 }
 
+async function runScan(inputRel, sourceAbs) {
+  if (!fs.existsSync(HB_CLI)) throw new Error('HandBrakeCLI no está disponible');
+  const args = buildScanArgs({ presetFile: PRESET_FILE, presetName: PRESET.name, inputAbs: sourceAbs });
+  const child = spawn(HB_CLI, args, { cwd: DATA_DIR, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+  let titleSet = null;
+  let stdoutText = '';
+  let stderrText = '';
+  const jsonReader = createJsonBlockReader((kind, obj) => {
+    if (kind === 'TitleSet' && obj) titleSet = obj;
+  });
+  const outSplit = makeLineSplitter((line) => {
+    jsonReader.feed(line);
+    if (stdoutText.length < 50000) stdoutText += `${line}\n`;
+  });
+  const errSplit = makeLineSplitter((line) => {
+    if (stderrText.length < 20000) stderrText += `${line}\n`;
+  });
+  child.stdout.on('data', (chunk) => outSplit.push(chunk.toString('utf8')));
+  child.stderr.on('data', (chunk) => errSplit.push(chunk.toString('utf8')));
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    try { child.kill('SIGKILL'); } catch { /* ignore */ }
+  }, 180000);
+  timer.unref();
+  const result = await new Promise((resolve) => {
+    let spawnErr = null;
+    child.on('error', (err) => { spawnErr = err; });
+    child.on('close', (code, signal) => resolve({ code, signal, spawnErr }));
+  });
+  clearTimeout(timer);
+  outSplit.flush();
+  errSplit.flush();
+  jsonReader.flush();
+  if (result.spawnErr) throw new Error(`no se pudo ejecutar HandBrakeCLI: ${result.spawnErr.message}`);
+  if (timedOut) throw new Error('el escaneo del archivo agotó el tiempo de espera');
+  if (!titleSet) {
+    const tail = sanitizeLogTail(stderrText || stdoutText);
+    throw new Error(tail ? `no se obtuvieron metadatos del título: ${tail}` : 'no se obtuvieron metadatos del título');
+  }
+  const normalized = normalizeTitleSet(titleSet, inputRel);
+  if (!normalized.title) throw new Error('el archivo no contiene títulos de vídeo válidos');
+  return {
+    scannedAt: normalized.scannedAt,
+    sourceRel: inputRel,
+    mainFeature: normalized.mainFeature,
+    titleCount: normalized.titleCount,
+    title: normalized.title,
+  };
+}
+
+async function getScanMeta(inputRel) {
+  const sourceAbs = resolveInside(SOURCE_DIR, inputRel).abs;
+  let st;
+  try {
+    st = await fsp.stat(sourceAbs);
+  } catch {
+    throw new Error('no se pudo leer el archivo de entrada');
+  }
+  if (!st.isFile()) throw new Error('la entrada no es un archivo');
+  const cache = metaCachePath(inputRel, st);
+  if (await pathExists(cache.file)) {
+    try {
+      const cached = JSON.parse(await fsp.readFile(cache.file, 'utf8'));
+      if (cached && cached.title) return cached;
+    } catch { /* recachear */ }
+  }
+  if (scanning.has(cache.file)) return scanning.get(cache.file);
+  const promise = runScan(inputRel, sourceAbs).then(async (meta) => {
+    try {
+      await fsp.mkdir(META_CACHE_DIR, { recursive: true });
+      await atomicWriteJson(cache.file, meta);
+    } catch (err) {
+      console.error('[handbrake-queue] no se pudo guardar caché de metadatos:', err.message);
+    }
+    return meta;
+  });
+  scanning.set(cache.file, promise);
+  const cleanup = () => {
+    if (scanning.get(cache.file) === promise) scanning.delete(cache.file);
+  };
+  promise.then(cleanup, cleanup);
+  return promise;
+}
+
 function scheduleScan(job) {
   if (job.meta || scanning.has(job.id)) return;
   job.metaStatus = 'scanning';
   job.metaError = null;
-  scanJob(job).catch((err) => {
-    job.metaStatus = 'error';
-    job.metaError = err.message;
-    schedulePersist(50);
-  });
-}
-
-async function scanJob(job) {
-  if (scanning.has(job.id)) return scanning.get(job.id);
-  const promise = (async () => {
-    const sourceAbs = resolveInside(SOURCE_DIR, job.input).abs;
-    let st;
-    try {
-      st = await fsp.stat(sourceAbs);
-    } catch {
-      throw new Error('no se pudo leer el archivo de entrada');
-    }
-    const cache = metaCachePath(job.input, st);
-    if (await pathExists(cache.file)) {
-      try {
-        const cached = JSON.parse(await fsp.readFile(cache.file, 'utf8'));
-        if (cached && cached.title) {
-          job.meta = cached;
-          job.metaStatus = 'ready';
-          job.metaError = null;
-          touchJob(job);
-          schedulePersist(50);
-          return;
-        }
-      } catch { /* recachear */ }
-    }
-    if (!fs.existsSync(HB_CLI)) throw new Error('HandBrakeCLI no está disponible');
-    const args = buildScanArgs({ presetFile: PRESET_FILE, presetName: PRESET.name, inputAbs: sourceAbs });
-    const child = spawn(HB_CLI, args, { cwd: DATA_DIR, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-    let titleSet = null;
-    let stdoutText = '';
-    let stderrText = '';
-    const jsonReader = createJsonBlockReader((kind, obj) => {
-      if (kind === 'TitleSet' && obj) titleSet = obj;
+  getScanMeta(job.input)
+    .then((meta) => {
+      job.meta = meta;
+      job.metaStatus = 'ready';
+      job.metaError = null;
+      if (!Array.isArray(job.audioTracks)) job.audioTracks = defaultAudioSelection(meta, PRESET);
+      if (!Array.isArray(job.subtitleTracks)) job.subtitleTracks = defaultSubtitleSelection(meta, PRESET);
+      touchJob(job);
+      schedulePersist(50);
+    })
+    .catch((err) => {
+      job.metaStatus = 'error';
+      job.metaError = err.message;
+      schedulePersist(50);
     });
-    const outSplit = makeLineSplitter((line) => {
-      jsonReader.feed(line);
-      if (stdoutText.length < 50000) stdoutText += `${line}\n`;
-    });
-    const errSplit = makeLineSplitter((line) => {
-      if (stderrText.length < 20000) stderrText += `${line}\n`;
-    });
-    child.stdout.on('data', (chunk) => outSplit.push(chunk.toString('utf8')));
-    child.stderr.on('data', (chunk) => errSplit.push(chunk.toString('utf8')));
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try { child.kill('SIGKILL'); } catch { /* ignore */ }
-    }, 180000);
-    timer.unref();
-    const result = await new Promise((resolve) => {
-      let spawnErr = null;
-      child.on('error', (err) => { spawnErr = err; });
-      child.on('close', (code, signal) => resolve({ code, signal, spawnErr }));
-    });
-    clearTimeout(timer);
-    outSplit.flush();
-    errSplit.flush();
-    jsonReader.flush();
-    if (result.spawnErr) throw new Error(`no se pudo ejecutar HandBrakeCLI: ${result.spawnErr.message}`);
-    if (timedOut) throw new Error('el escaneo del archivo agotó el tiempo de espera');
-    if (!titleSet) {
-      const tail = sanitizeLogTail(stderrText || stdoutText);
-      throw new Error(tail ? `no se obtuvieron metadatos del título: ${tail}` : 'no se obtuvieron metadatos del título');
-    }
-    const normalized = normalizeTitleSet(titleSet, job.input);
-    if (!normalized.title) throw new Error('el archivo no contiene títulos de vídeo válidos');
-    // guardar sólo títulos acotados (el título principal)
-    job.meta = {
-      scannedAt: normalized.scannedAt,
-      sourceRel: job.input,
-      mainFeature: normalized.mainFeature,
-      titleCount: normalized.titleCount,
-      title: normalized.title,
-    };
-    job.metaStatus = 'ready';
-    job.metaError = null;
-    touchJob(job);
-    try {
-      await fsp.mkdir(META_CACHE_DIR, { recursive: true });
-      await atomicWriteJson(cache.file, job.meta);
-    } catch (err) {
-      console.error('[handbrake-queue] no se pudo guardar caché de metadatos:', err.message);
-    }
-    schedulePersist(50);
-  })();
-
-  scanning.set(job.id, promise);
-  const cleanup = () => {
-    if (scanning.get(job.id) === promise) scanning.delete(job.id);
-  };
-  promise.then(cleanup, cleanup);
-  return promise;
 }
 
 // ------------------------------------------------------------------- cola
 async function createJobInternal(body) {
   const fields = await validateNewJobFields(body, null);
   await assertOutputAvailable(fields.output, null);
+  let meta;
+  try {
+    meta = await getScanMeta(fields.input);
+  } catch (err) {
+    fail(422, `no se pudo escanear el archivo de entrada: ${err.message}`);
+  }
+  const selectedAudio = normalizeTrackSelection(body.audioTracks, meta.title.audio, 'audio');
+  const selectedSubs = normalizeTrackSelection(body.subtitleTracks, meta.title.subtitles, 'subtítulos');
   const now = Date.now();
   const job = {
     id: `job_${now.toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
@@ -510,9 +521,11 @@ async function createJobInternal(body) {
     output: fields.output,
     crf: fields.crf,
     denoise: fields.denoise,
+    audioTracks: selectedAudio === null ? defaultAudioSelection(meta, PRESET) : selectedAudio,
+    subtitleTracks: selectedSubs === null ? defaultSubtitleSelection(meta, PRESET) : selectedSubs,
     status: 'pending',
-    meta: null,
-    metaStatus: 'none',
+    meta,
+    metaStatus: 'ready',
     metaError: null,
     progress: null,
     stats: {},
@@ -521,7 +534,6 @@ async function createJobInternal(body) {
   };
   state.queue.push(job);
   await persistNow();
-  scheduleScan(job);
   if (state.queueRunning) setImmediate(kick);
   return job;
 }
@@ -533,22 +545,44 @@ async function updatePendingJob(id, body) {
   if (job.status !== 'pending') fail(409, 'solo se pueden editar trabajos pendientes');
   const previousInput = job.input;
   const fields = await validateNewJobFields(body, job);
+  const inputChanged = fields.input !== previousInput;
+  let meta = job.meta;
+  if (inputChanged || !meta) {
+    try {
+      meta = await getScanMeta(fields.input);
+    } catch (err) {
+      fail(422, `no se pudo escanear el archivo de entrada: ${err.message}`);
+    }
+  }
+  let audioTracks;
+  if (body.audioTracks !== undefined) {
+    audioTracks = normalizeTrackSelection(body.audioTracks, meta.title.audio, 'audio');
+  } else if (inputChanged || !Array.isArray(job.audioTracks)) {
+    audioTracks = defaultAudioSelection(meta, PRESET);
+  } else {
+    audioTracks = normalizeTrackSelection(job.audioTracks, meta.title.audio, 'audio');
+  }
+  if (audioTracks === null) audioTracks = defaultAudioSelection(meta, PRESET);
+  let subtitleTracks;
+  if (body.subtitleTracks !== undefined) {
+    subtitleTracks = normalizeTrackSelection(body.subtitleTracks, meta.title.subtitles, 'subtítulos');
+  } else if (inputChanged || !Array.isArray(job.subtitleTracks)) {
+    subtitleTracks = defaultSubtitleSelection(meta, PRESET);
+  } else {
+    subtitleTracks = normalizeTrackSelection(job.subtitleTracks, meta.title.subtitles, 'subtítulos');
+  }
+  if (subtitleTracks === null) subtitleTracks = defaultSubtitleSelection(meta, PRESET);
+
   if (fields.output !== job.output) await assertOutputAvailable(fields.output, job.id);
   job.input = fields.input;
   job.output = fields.output;
   job.crf = fields.crf;
   job.denoise = fields.denoise;
-  if (fields.input !== previousInput) {
-    job.meta = null;
-    job.metaStatus = 'none';
-    job.metaError = null;
-    scheduleScan(job);
-  }
-  if (job.meta && job.meta.sourceRel !== job.input) {
-    job.meta = null;
-    job.metaStatus = 'none';
-    scheduleScan(job);
-  }
+  job.audioTracks = audioTracks;
+  job.subtitleTracks = subtitleTracks;
+  job.meta = meta;
+  job.metaStatus = 'ready';
+  job.metaError = null;
   touchJob(job);
   await persistNow();
   return job;
@@ -660,11 +694,18 @@ async function startJob(job) {
     await fsp.mkdir(path.dirname(tmpAbs), { recursive: true });
     if (await pathExists(tmpAbs)) await fsp.rm(tmpAbs, { force: true });
 
+    if (!Array.isArray(job.audioTracks) || !Array.isArray(job.subtitleTracks)) {
+      const meta = job.meta || await getScanMeta(job.input);
+      if (!Array.isArray(job.audioTracks)) job.audioTracks = defaultAudioSelection(meta, PRESET);
+      if (!Array.isArray(job.subtitleTracks)) job.subtitleTracks = defaultSubtitleSelection(meta, PRESET);
+      job.meta = job.meta || meta;
+    }
     const args = buildEncodeArgs(job, {
       presetFile: PRESET_FILE,
       presetName: PRESET.name,
       inputAbs: sourceAbs,
       outputAbs: tmpAbs,
+      audioConfig: presetAudioConfig(PRESET),
     });
     logMarker(job, `Comando: ${formatCommand(HB_CLI, args)}`);
     const child = spawn(HB_CLI, args, {
@@ -898,6 +939,8 @@ async function duplicateHistoryJob(id) {
     output,
     crf: job.crf,
     denoise: job.denoise,
+    ...(Array.isArray(job.audioTracks) ? { audioTracks: job.audioTracks } : {}),
+    ...(Array.isArray(job.subtitleTracks) ? { subtitleTracks: job.subtitleTracks } : {}),
   });
 }
 
@@ -919,7 +962,9 @@ async function deleteHistoryJob(id) {
 // ------------------------------------------------------------------ archivos
 const naturalCollator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 
-async function listSourceDir(relPath) {
+async function listSourceDir(relPath, { sort = 'name', order = 'asc' } = {}) {
+  const sortField = sort === 'mtime' ? 'mtime' : 'name';
+  const sortOrder = order === 'desc' ? 'desc' : 'asc';
   const { rel, abs } = resolveInside(SOURCE_DIR, relPath || '', { allowEmpty: true });
   let st;
   try { st = await fsp.lstat(abs); } catch { fail(404, 'carpeta no encontrada'); }
@@ -946,7 +991,7 @@ async function listSourceDir(relPath) {
       } catch { continue; }
     }
     if (childStat.isDirectory()) {
-      out.push({ name: entry.name, rel: childRel, type: 'dir' });
+      out.push({ name: entry.name, rel: childRel, type: 'dir', mtimeMs: childStat.mtimeMs });
     } else if (childStat.isFile() && isVideoFile(entry.name)) {
       out.push({
         name: entry.name,
@@ -959,9 +1004,23 @@ async function listSourceDir(relPath) {
   }
   out.sort((a, b) => {
     if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
-    return naturalCollator.compare(a.name, b.name);
+    let cmp;
+    if (sortField === 'mtime') {
+      cmp = Number(a.mtimeMs || 0) - Number(b.mtimeMs || 0);
+      if (cmp === 0) cmp = naturalCollator.compare(a.name, b.name);
+    } else {
+      cmp = naturalCollator.compare(a.name, b.name);
+    }
+    return sortOrder === 'desc' ? -cmp : cmp;
   });
-  return { ok: true, path: rel, parent: rel ? path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel) : null, entries: out };
+  return {
+    ok: true,
+    path: rel,
+    parent: rel ? path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel) : null,
+    sort: sortField,
+    order: sortOrder,
+    entries: out,
+  };
 }
 
 // -------------------------------------------------------------------- API
@@ -1017,7 +1076,35 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/files' && method === 'GET') {
     const rel = url.searchParams.get('path') || '';
-    json(res, 200, await listSourceDir(rel));
+    const sort = url.searchParams.get('sort') || 'name';
+    const order = url.searchParams.get('order') || 'asc';
+    json(res, 200, await listSourceDir(rel, { sort, order }));
+    return;
+  }
+
+  if (p === '/api/scan' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const input = normalizeRel(body.input);
+    if (!isVideoFile(input)) fail(400, 'el archivo no parece un vídeo');
+    const sourceAbs = resolveInside(SOURCE_DIR, input).abs;
+    let st;
+    try { st = await fsp.stat(sourceAbs); } catch { fail(404, `no existe el archivo de entrada: ${input}`); }
+    if (!st.isFile()) fail(400, 'la entrada no es un archivo');
+    let meta;
+    try {
+      meta = await getScanMeta(input);
+    } catch (err) {
+      fail(422, `no se pudo escanear el archivo: ${err.message}`);
+    }
+    json(res, 200, {
+      ok: true,
+      input,
+      meta,
+      defaults: {
+        audioTracks: defaultAudioSelection(meta, PRESET),
+        subtitleTracks: defaultSubtitleSelection(meta, PRESET),
+      },
+    });
     return;
   }
 

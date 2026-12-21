@@ -102,8 +102,17 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
   const dataDir = path.join(baseTmp, 'data');
   await fsp.mkdir(path.join(src, 'sub'), { recursive: true });
   await fsp.mkdir(dst, { recursive: true });
-  for (const name of ['Uno.mkv', 'Dos.mkv', 'Tres.mkv', 'falla.mkv', 'sub/Cuatro.mkv']) {
-    await fsp.writeFile(path.join(src, name), Buffer.from('fake video'));
+  const mtimes = {
+    'Dos.mkv': new Date('2026-01-01T10:00:00Z'),
+    'Uno.mkv': new Date('2026-01-03T10:00:00Z'),
+    'Tres.mkv': new Date('2026-01-05T10:00:00Z'),
+    'falla.mkv': new Date('2026-01-02T10:00:00Z'),
+    'sub/Cuatro.mkv': new Date('2026-01-06T10:00:00Z'),
+  };
+  for (const [name, mtime] of Object.entries(mtimes)) {
+    const file = path.join(src, name);
+    await fsp.writeFile(file, Buffer.from('fake video'));
+    await fsp.utimes(file, mtime, mtime);
   }
   let server = await startServer({ SOURCE_DIR: src, DEST_DIR: dst, DATA_DIR: dataDir });
   const { base } = server;
@@ -125,6 +134,36 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.ok(files.data.entries.some((e) => e.type === 'file' && e.name === 'Uno.mkv'));
     const sub = await api(base, '/api/files?path=sub');
     assert.ok(sub.data.entries.some((e) => e.rel === 'sub/Cuatro.mkv'));
+
+    // Ordenación por nombre y fecha (asc/desc), carpetas primero
+    const fileNames = (entries) => entries.filter((e) => e.type === 'file').map((e) => e.name);
+    let r = await api(base, '/api/files?sort=name&order=asc');
+    assert.deepEqual(fileNames(r.data.entries), ['Dos.mkv', 'falla.mkv', 'Tres.mkv', 'Uno.mkv']);
+    assert.equal(r.data.entries[0].name, 'sub');
+    assert.equal(r.data.sort, 'name');
+    r = await api(base, '/api/files?sort=name&order=desc');
+    assert.deepEqual(fileNames(r.data.entries), ['Uno.mkv', 'Tres.mkv', 'falla.mkv', 'Dos.mkv']);
+    assert.equal(r.data.entries[0].name, 'sub');
+    r = await api(base, '/api/files?sort=mtime&order=asc');
+    assert.deepEqual(fileNames(r.data.entries), ['Dos.mkv', 'falla.mkv', 'Uno.mkv', 'Tres.mkv']);
+    assert.equal(r.data.sort, 'mtime');
+    assert.equal(r.data.order, 'asc');
+    assert.ok(Number.isFinite(r.data.entries[0].mtimeMs));
+    r = await api(base, '/api/files?sort=mtime&order=desc');
+    assert.deepEqual(fileNames(r.data.entries), ['Tres.mkv', 'Uno.mkv', 'falla.mkv', 'Dos.mkv']);
+
+    // Escaneo previo de un archivo: pistas con nombre y características
+    r = await api(base, '/api/scan', { method: 'POST', body: { input: 'Uno.mkv' } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.meta.title.audio.length, 2);
+    assert.equal(r.data.meta.title.audio[0].name, 'English DTS 5.1');
+    assert.equal(r.data.meta.title.audio[1].languageCode, 'fra');
+    assert.equal(r.data.meta.title.subtitles.length, 2);
+    assert.equal(r.data.meta.title.subtitles[0].name, 'SDH');
+    assert.equal(r.data.meta.title.subtitles[1].sourceName, 'PGS');
+    assert.deepEqual(r.data.defaults.audioTracks, [1]);
+    assert.deepEqual(r.data.defaults.subtitleTracks, [1, 2]);
+    assert.equal(r.data.meta.title.chaptersCount, 2);
   });
 
   let jobA, jobB, jobC;
@@ -174,9 +213,18 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.equal(r.status, 400);
     r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mp4' } });
     assert.equal(r.status, 400);
-    r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mkv', crf: 80 } });
+    for (const badCrf of [14, 26, 22.5, 80, 'abc']) {
+      r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mkv', crf: badCrf } });
+      assert.equal(r.status, 400, `CRF inválido ${badCrf}`);
+    }
+    r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mkv', denoise: 'hq3d' } });
     assert.equal(r.status, 400);
-    r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mkv', denoise: 'hqdn3d' } });
+    // pistas inválidas
+    r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mkv', audioTracks: [3] } });
+    assert.equal(r.status, 400);
+    r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mkv', subtitleTracks: [-1] } });
+    assert.equal(r.status, 400);
+    r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'Uno.mkv', output: 'X.mkv', audioTracks: '1' } });
     assert.equal(r.status, 400);
     r = await api(base, '/api/jobs', { method: 'POST', body: { input: 'noexiste.mkv', output: 'X.mkv' } });
     assert.equal(r.status, 404);
@@ -199,8 +247,29 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.match(j.summary.dimensions.storageText, /3840x2160 storage/);
     assert.equal(j.summary.video.denoiseMode, 'medium');
     assert.equal(j.summary.audio.source[0].languageCode, 'eng');
-    assert.equal(j.summary.subtitles.source.length, 1);
+    assert.equal(j.summary.audio.selectedTracks.join(','), '1');
+    assert.equal(j.summary.subtitles.source.length, 2);
     assert.match(j.summary.command, /--nlmeans=medium --nlmeans-tune film -q 22/);
+    assert.match(j.summary.command, /-a 1 -E opus -B 256 -6 7point1 --keep-aname -s 1,2 --keep-subname --markers/);
+
+    // Trabajo con selección manual de pistas: solo audio 2 y sin subtítulos
+    r = await api(base, '/api/jobs', {
+      method: 'POST',
+      body: { input: 'Uno.mkv', output: 'Seleccion.mkv', crf: 15, denoise: 'strong', audioTracks: [2], subtitleTracks: [] },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    const selJob = r.data.job;
+    assert.deepEqual(selJob.audioTracks, [2]);
+    assert.deepEqual(selJob.subtitleTracks, []);
+    assert.match(selJob.summary.command, /-a 2 -E opus -B 256 -6 7point1 --keep-aname -s none --markers/);
+    assert.equal(selJob.summary.audio.source.length, 1);
+    assert.equal(selJob.summary.audio.source[0].trackNumber, 2);
+    assert.equal(selJob.summary.audio.omittedCount, 1);
+    assert.equal(selJob.summary.subtitles.source.length, 0);
+    assert.equal(selJob.summary.subtitles.omittedCount, 2);
+    assert.match(selJob.summary.command, /-q 15/);
+    r = await api(base, `/api/jobs/${selJob.id}`, { method: 'DELETE' });
+    assert.equal(r.status, 200);
   });
 
   await t.test('inicio manual, pausa/reanudación, edición y reordenación en curso', async () => {

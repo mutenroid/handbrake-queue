@@ -38,6 +38,14 @@
     browserPath: '',
     browserEntries: [],
     browserLoading: false,
+    browserSort: 'name',
+    browserOrder: 'asc',
+    scanToken: 0,
+    scanStatus: 'idle',
+    scanError: null,
+    meta: null,
+    audioTracks: [],
+    subtitleTracks: [],
     submitting: false,
   };
 
@@ -80,6 +88,17 @@
       });
     } catch {
       return new Date(ms).toLocaleString();
+    }
+  }
+
+  function formatShortDate(ms) {
+    if (!ms) return '';
+    try {
+      return new Date(ms).toLocaleString('es-ES', {
+        day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit',
+      });
+    } catch {
+      return new Date(ms).toLocaleDateString();
     }
   }
 
@@ -389,25 +408,30 @@
       video.filters && video.filters.length ? video.filters.join(', ') : '',
     ].filter(Boolean);
 
-    let audioHtml = `<span class="line">Salida del preset: <strong>${esc(s.audio.output)}</strong></span>`;
+    let audioHtml = `<span class="line">Salida: <strong>${esc(s.audio.output)}</strong></span>`;
     if (s.audio.source && s.audio.source.length) {
       audioHtml += `<ul class="kv-list">${s.audio.source.map((a) => `<li><span class="track-badge">#${esc(a.trackNumber)}</span> ${esc(audioTrackText(a))}</li>`).join('')}</ul>`;
+      if (s.audio.omittedCount > 0) audioHtml += `<span class="line sub">${esc(s.audio.omittedCount)} pista${s.audio.omittedCount === 1 ? '' : 's'} de audio omitida${s.audio.omittedCount === 1 ? '' : 's'}.</span>`;
     } else if (metaStatus === 'scanning') {
       audioHtml += `<span class="sub">Analizando pistas de audio de origen…</span>`;
     } else if (metaStatus === 'error') {
       audioHtml += `<span class="sub">No se pudieron leer las pistas de origen.</span>`;
+    } else {
+      audioHtml += `<span class="line sub">Sin pistas de audio seleccionadas (-a none).</span>`;
     }
 
     let subHtml = '';
     if (s.subtitles.source && s.subtitles.source.length) {
       subHtml += `<ul class="kv-list">${s.subtitles.source.map((x) => `<li><span class="track-badge">#${esc(x.trackNumber)}</span> ${esc(subtitleTrackText(x))}</li>`).join('')}</ul>`;
+      if (s.subtitles.omittedCount > 0) subHtml += `<span class="line sub">${esc(s.subtitles.omittedCount)} pista${s.subtitles.omittedCount === 1 ? '' : 's'} de subtítulos omitida${s.subtitles.omittedCount === 1 ? '' : 's'}.</span>`;
     } else if (metaStatus === 'scanning') {
       subHtml += `<span class="line sub">Analizando subtítulos de origen…</span>`;
     } else if (metaStatus === 'error') {
       subHtml += `<span class="line sub">No se pudieron leer los subtítulos de origen.</span>`;
+    } else {
+      subHtml += `<span class="line sub">Sin subtítulos seleccionados (-s none).</span>`;
     }
-    const sel = s.subtitles.selection || {};
-    subHtml += `<span class="line sub">Selección: ${esc(sel.behavior || 'none')}${sel.languages && sel.languages.length ? ` (${esc(sel.languages.join(', '))})` : ''} · Quemar: ${esc(sel.burn || 'none')}</span>`;
+    subHtml += `<span class="line sub">Los capítulos del original se conservan siempre (--markers).</span>`;
 
     const presetChips = s.preset.overrides && s.preset.overrides.length
       ? s.preset.overrides.map((o) => `<span class="ov-chip">${esc(o.label)}: ${esc(o.value)}</span>`).join('')
@@ -943,13 +967,23 @@
   }
 
   // ------------------------------------------------------------------ modal
+  function crfBounds() {
+    const c = (config && config.crf) || {};
+    return {
+      min: Number.isFinite(Number(c.min)) ? Number(c.min) : 15,
+      max: Number.isFinite(Number(c.max)) ? Number(c.max) : 25,
+      step: 1,
+      default: Number.isFinite(Number(c.default)) ? Number(c.default) : 20,
+    };
+  }
+
   function defaultOutputFor(input) {
     if (!input) return '';
     const base = input.split('/').pop();
     const dot = base.lastIndexOf('.');
     const stem = dot > 0 ? base.slice(0, dot) : base;
     const rawCrf = String(modal.crf == null ? '' : modal.crf).trim();
-    const crf = rawCrf === '' || !Number.isFinite(Number(rawCrf)) ? '20' : String(Number(rawCrf));
+    const crf = rawCrf === '' || !Number.isFinite(Number(rawCrf)) ? String(crfBounds().default) : String(Number(rawCrf));
     return `${stem}.CRF${crf}.${modal.denoise}.mkv`;
   }
 
@@ -961,21 +995,187 @@
     const args = ['HandBrakeCLI', '--preset-import-file', '/app/presets/handbrake-preset.json', '-Z', `"${pre.name}"`];
     if (modal.denoise === 'off') args.push('--no-nlmeans');
     else args.push(`--nlmeans=${modal.denoise}`, '--nlmeans-tune', 'film');
-    args.push('-q', String(modal.crf == null ? pre.defaultCrf : modal.crf), '--json', '-i', `"${source}"`, '-o', `"${output}"`);
+    args.push('-q', String(modal.crf == null ? pre.defaultCrf : modal.crf));
+    if (modal.scanStatus === 'ready') {
+      const audio = (config.preset.summary.audio && config.preset.summary.audio[0]) || {};
+      if (modal.audioTracks.length) {
+        args.push('-a', modal.audioTracks.join(','));
+        if (audio.encoder) args.push('-E', audio.encoder);
+        if (audio.bitrate) args.push('-B', String(audio.bitrate));
+        if (audio.mixdown) args.push('-6', audio.mixdown);
+        args.push('--keep-aname');
+      } else {
+        args.push('-a', 'none');
+      }
+      args.push('-s', modal.subtitleTracks.length ? modal.subtitleTracks.join(',') : 'none');
+      if (modal.subtitleTracks.length) args.push('--keep-subname');
+    }
+    args.push('--markers', '--json', '-i', `"${source}"`, '-o', `"${output}"`);
     return args.join(' ');
+  }
+
+  function updateModalSubmitState() {
+    const btn = $('jobModalSubmit');
+    if (!btn) return;
+    btn.disabled = modal.submitting || modal.scanStatus !== 'ready';
+  }
+
+  function renderScanUI() {
+    const statusEl = $('scanStatus');
+    const editors = $('trackEditors');
+    if (!statusEl || !editors) return;
+    if (modal.scanStatus === 'scanning') {
+      statusEl.hidden = false;
+      statusEl.className = 'scan-status scanning';
+      statusEl.textContent = 'Escaneando pistas de audio, subtítulos y capítulos…';
+      editors.hidden = true;
+    } else if (modal.scanStatus === 'error') {
+      statusEl.hidden = false;
+      statusEl.className = 'scan-status error';
+      statusEl.textContent = `No se pudo escanear el archivo: ${modal.scanError || 'error desconocido'}`;
+      editors.hidden = true;
+    } else if (modal.scanStatus === 'ready') {
+      statusEl.hidden = true;
+      editors.hidden = false;
+      renderTrackEditors();
+    } else {
+      statusEl.hidden = true;
+      editors.hidden = true;
+    }
+    updateModalSubmitState();
+  }
+
+  function audioRowHtml(a) {
+    const selected = modal.audioTracks.includes(Number(a.trackNumber));
+    const name = a.name || a.description || 'Sin nombre';
+    const details = [`Nombre: ${a.name || '—'}`];
+    if (a.description) details.push(a.description);
+    else if (a.language) details.push(a.language);
+    if (a.codecName) details.push(`Códec: ${a.codecName}`);
+    const layout = [a.channelLayout, a.channelCount ? `(${a.channelCount} can.)` : ''].filter(Boolean).join(' ');
+    if (layout) details.push(layout);
+    if (a.sampleRate) details.push(`${a.sampleRate} Hz`);
+    if (a.bitRate && a.bitRate > 1000) details.push(`${a.bitRate} bps`);
+    if (a.attributes && a.attributes.Default) details.push('Predeterminada');
+    if (a.attributes && a.attributes.Commentary) details.push('Comentario');
+    if (a.attributes && a.attributes.Forced) details.push('Forzada');
+    return `<div class="track-row ${selected ? 'selected' : ''}">
+      <div class="track-row-info">
+        <div class="track-row-name"><span class="track-badge">#${esc(a.trackNumber)}</span>${esc(name)}</div>
+        <div class="track-row-detail">${details.map(esc).join(' · ')}</div>
+      </div>
+      <button type="button" class="btn btn-small ${selected ? 'btn-danger' : 'btn-success'}" data-track-toggle="audio" data-track="${esc(a.trackNumber)}">${selected ? 'Quitar' : 'Añadir'}</button>
+    </div>`;
+  }
+
+  function subtitleRowHtml(sub) {
+    const selected = modal.subtitleTracks.includes(Number(sub.trackNumber));
+    const name = sub.name || sub.language || sub.languageCode || 'Sin nombre';
+    const details = [`Nombre: ${sub.name || '—'}`];
+    if (sub.language) details.push(sub.language);
+    else if (sub.languageCode) details.push(sub.languageCode);
+    else details.push('und');
+    details.push(sub.format === 'bitmap' ? 'imagen (PGS/DVD)' : 'texto');
+    if (sub.sourceName) details.push(`Fuente: ${sub.sourceName}`);
+    if (sub.attributes && sub.attributes.Default) details.push('Predeterminada');
+    if (sub.attributes && sub.attributes.Forced) details.push('Forzada');
+    return `<div class="track-row ${selected ? 'selected' : ''}">
+      <div class="track-row-info">
+        <div class="track-row-name"><span class="track-badge">#${esc(sub.trackNumber)}</span>${esc(name)}</div>
+        <div class="track-row-detail">${details.map(esc).join(' · ')}</div>
+      </div>
+      <button type="button" class="btn btn-small ${selected ? 'btn-danger' : 'btn-success'}" data-track-toggle="subtitle" data-track="${esc(sub.trackNumber)}">${selected ? 'Quitar' : 'Añadir'}</button>
+    </div>`;
+  }
+
+  function renderTrackEditors() {
+    if (!modal.meta || !modal.meta.title) return;
+    const t = modal.meta.title;
+    $('scanMetaLine').textContent = `${t.name || modal.input} · ${t.durationText} · ${t.width}x${t.height} · Capítulos: ${t.chaptersCount} (se conservan siempre)`;
+    const audioOut = (config.preset.summary.audio && config.preset.summary.audio[0] && config.preset.summary.audio[0].label) || 'Opus · 256 kbps · 7point1';
+    $('audioOutputHint').textContent = audioOut;
+    const audio = t.audio || [];
+    const subs = t.subtitles || [];
+    $('audioTrackCount').textContent = `${modal.audioTracks.length} de ${audio.length} seleccionada${audio.length === 1 ? '' : 's'}`;
+    $('subtitleTrackCount').textContent = `${modal.subtitleTracks.length} de ${subs.length} seleccionada${subs.length === 1 ? '' : 's'}`;
+    $('audioTrackList').innerHTML = audio.length
+      ? audio.map(audioRowHtml).join('')
+      : `<div class="track-empty">No se detectaron pistas de audio en el archivo.</div>`;
+    $('subtitleTrackList').innerHTML = subs.length
+      ? subs.map(subtitleRowHtml).join('')
+      : `<div class="track-empty">No se detectaron pistas de subtítulos en el archivo.</div>`;
+  }
+
+  async function scanInputForModal(inputRel, initial = null) {
+    const token = ++modal.scanToken;
+    modal.scanStatus = 'scanning';
+    modal.scanError = null;
+    modal.meta = null;
+    modal.audioTracks = [];
+    modal.subtitleTracks = [];
+    renderScanUI();
+    updatePreview();
+    try {
+      const res = await api('/api/scan', { method: 'POST', body: { input: inputRel } });
+      if (token !== modal.scanToken || !modal.open) return;
+      const meta = res.meta;
+      const audioTracks = (meta && meta.title && meta.title.audio) || [];
+      const subtitleTracks = (meta && meta.title && meta.title.subtitles) || [];
+      const audioAvailable = new Set(audioTracks.map((t) => Number(t.trackNumber)));
+      const subAvailable = new Set(subtitleTracks.map((t) => Number(t.trackNumber)));
+      const initialAudio = initial && Array.isArray(initial.audioTracks) ? initial.audioTracks : null;
+      const initialSubs = initial && Array.isArray(initial.subtitleTracks) ? initial.subtitleTracks : null;
+      const baseAudio = initialAudio !== null ? initialAudio : ((res.defaults && res.defaults.audioTracks) || []);
+      const baseSubs = initialSubs !== null ? initialSubs : ((res.defaults && res.defaults.subtitleTracks) || []);
+      modal.meta = meta;
+      modal.audioTracks = [...new Set(baseAudio.map(Number).filter((n) => audioAvailable.has(n)))].sort((a, b) => a - b);
+      modal.subtitleTracks = [...new Set(baseSubs.map(Number).filter((n) => subAvailable.has(n)))].sort((a, b) => a - b);
+      modal.scanStatus = 'ready';
+      modal.scanError = null;
+      renderScanUI();
+      updatePreview();
+    } catch (err) {
+      if (token !== modal.scanToken || !modal.open) return;
+      modal.scanStatus = 'error';
+      modal.scanError = err.message;
+      modal.meta = null;
+      renderScanUI();
+      updatePreview();
+    }
+  }
+
+  function toggleTrack(kind, number) {
+    const n = Number(number);
+    if (!Number.isInteger(n)) return;
+    const key = kind === 'audio' ? 'audioTracks' : 'subtitleTracks';
+    const arr = modal[key];
+    const idx = arr.indexOf(n);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(n);
+    arr.sort((a, b) => a - b);
+    renderScanUI();
+    updatePreview();
   }
 
   function syncModalForm() {
     $('inputDisplay').value = modal.input || '';
     $('inputValue').value = modal.input || '';
-    $('outputValue').value = $('outputValue').value;
     $('crfValue').value = modal.crf;
+    const bounds = crfBounds();
+    const crfInput = $('crfValue');
+    crfInput.min = String(bounds.min);
+    crfInput.max = String(bounds.max);
+    crfInput.step = '1';
     const range = $('crfRange');
+    range.min = String(bounds.min);
+    range.max = String(bounds.max);
+    range.step = '1';
     const crfNum = Number(modal.crf);
-    range.value = Number.isFinite(crfNum) ? Math.max(10, Math.min(35, crfNum)) : 20;
+    range.value = Number.isFinite(crfNum) ? String(Math.max(bounds.min, Math.min(bounds.max, crfNum))) : String(bounds.default);
     document.querySelectorAll('input[name="denoise"]').forEach((el) => { el.checked = el.value === modal.denoise; });
     $('fileBrowser').hidden = !modal.browserOpen;
     renderBrowser();
+    renderScanUI();
     updatePreview();
   }
 
@@ -1001,34 +1201,39 @@
     modal.mode = mode;
     modal.jobId = job ? job.id : null;
     modal.submitting = false;
-    modal.crf = job ? job.crf : config.preset.defaultCrf;
+    modal.crf = job ? Number(job.crf) : crfBounds().default;
     modal.denoise = job ? job.denoise : config.preset.defaultDenoise;
     modal.input = job ? job.input : '';
     modal.outputTouched = Boolean(job);
+    modal.scanToken += 1;
+    modal.scanStatus = 'idle';
+    modal.scanError = null;
+    modal.meta = null;
+    modal.audioTracks = [];
+    modal.subtitleTracks = [];
     $('outputValue').value = job ? job.output : '';
     $('jobModalTitle').textContent = mode === 'edit' ? 'Editar trabajo pendiente' : 'Nuevo trabajo';
     $('jobModalSubmit').textContent = mode === 'edit' ? 'Guardar cambios' : 'Añadir a la cola';
     modal.browserOpen = mode === 'create';
-    modal.browserPath = '';
+    modal.browserPath = modal.input.includes('/') ? modal.input.split('/').slice(0, -1).join('/') : '';
     modal.browserEntries = [];
     $('jobModalBackdrop').hidden = false;
     syncModalForm();
     if (mode === 'create') {
       await loadBrowser('');
     } else {
-      modal.crf = Number(job.crf);
-      $('crfValue').value = String(job.crf);
-      const range = $('crfRange');
-      range.value = String(Math.max(10, Math.min(35, Number(job.crf))));
-      updatePreview();
+      modal.scanStatus = 'scanning';
+      renderScanUI();
+      await scanInputForModal(job.input, {
+        audioTracks: job.audioTracks,
+        subtitleTracks: job.subtitleTracks,
+      });
     }
-    if (mode === 'create') setDetailTabSafe();
   }
-
-  function setDetailTabSafe() { /* no-op */ }
 
   function closeJobModal() {
     modal.open = false;
+    modal.scanToken += 1;
     modal.submitting = false;
     $('jobModalBackdrop').hidden = true;
   }
@@ -1038,6 +1243,8 @@
     browser.hidden = !modal.browserOpen;
     if (!modal.browserOpen) return;
     $('browserPath').textContent = `${config.sourceLabel.replace(/\/+$/, '')}/${modal.browserPath || ''}`;
+    $('browserSort').value = modal.browserSort;
+    $('browserOrder').textContent = modal.browserOrder === 'asc' ? '↑ Ascendente' : '↓ Descendente';
     const list = $('browserList');
     if (modal.browserLoading) {
       list.innerHTML = `<div class="list-empty">Cargando carpeta…</div>`;
@@ -1048,11 +1255,12 @@
       return;
     }
     list.innerHTML = modal.browserEntries.map((entry) => {
+      const date = entry.mtimeMs ? ` · ${formatShortDate(entry.mtimeMs)}` : '';
       if (entry.type === 'dir') {
-        return `<button type="button" class="browser-item" data-browser-kind="dir" data-rel="${esc(entry.rel)}"><span class="fi">📁</span><span class="fname">${esc(entry.name)}</span><span class="fsize">carpeta</span></button>`;
+        return `<button type="button" class="browser-item" data-browser-kind="dir" data-rel="${esc(entry.rel)}"><span class="fi">📁</span><span class="fname">${esc(entry.name)}</span><span class="fsize">carpeta${esc(date)}</span></button>`;
       }
       const sel = modal.input === entry.rel ? 'selected' : '';
-      return `<button type="button" class="browser-item ${sel}" data-browser-kind="file" data-rel="${esc(entry.rel)}"><span class="fi">🎬</span><span class="fname">${esc(entry.name)}</span><span class="fsize">${esc(formatBytes(entry.size))}</span></button>`;
+      return `<button type="button" class="browser-item ${sel}" data-browser-kind="file" data-rel="${esc(entry.rel)}"><span class="fi">🎬</span><span class="fname">${esc(entry.name)}</span><span class="fsize">${esc(formatBytes(entry.size))}${esc(date)}</span></button>`;
     }).join('');
   }
 
@@ -1061,7 +1269,7 @@
     modal.browserLoading = true;
     renderBrowser();
     try {
-      const data = await api(`/api/files?path=${encodeURIComponent(modal.browserPath)}`);
+      const data = await api(`/api/files?path=${encodeURIComponent(modal.browserPath)}&sort=${encodeURIComponent(modal.browserSort)}&order=${encodeURIComponent(modal.browserOrder)}`);
       modal.browserEntries = data.entries || [];
       modal.browserPath = data.path || '';
     } catch (err) {
@@ -1081,13 +1289,27 @@
     const output = $('outputValue').value.trim();
     const crfRaw = $('crfValue').value.trim();
     const denoise = (document.querySelector('input[name="denoise"]:checked') || {}).value || modal.denoise;
+    const bounds = crfBounds();
     if (!input) return showFormError('Elige un archivo de entrada.');
     if (!output) return showFormError('Escribe un nombre de salida.');
-    if (crfRaw === '' || !Number.isFinite(Number(crfRaw))) return showFormError('El CRF debe ser un número.');
+    if (crfRaw === '' || !Number.isFinite(Number(crfRaw)) || !Number.isInteger(Number(crfRaw))) {
+      return showFormError('El CRF debe ser un número entero.');
+    }
+    const crf = Number(crfRaw);
+    if (crf < bounds.min || crf > bounds.max) {
+      return showFormError(`El CRF debe estar entre ${bounds.min} y ${bounds.max}.`);
+    }
+    if (modal.scanStatus !== 'ready') {
+      return showFormError('Espera a que termine el escaneo de pistas del archivo.');
+    }
     modal.submitting = true;
-    $('jobModalSubmit').disabled = true;
+    updateModalSubmitState();
     try {
-      const body = { input, output, crf: Number(crfRaw), denoise };
+      const body = {
+        input, output, crf, denoise,
+        audioTracks: [...modal.audioTracks],
+        subtitleTracks: [...modal.subtitleTracks],
+      };
       let res;
       if (modal.mode === 'edit') {
         res = await api(`/api/jobs/${encodeURIComponent(modal.jobId)}`, { method: 'PATCH', body });
@@ -1105,7 +1327,7 @@
       showFormError(err.message);
     } finally {
       modal.submitting = false;
-      $('jobModalSubmit').disabled = false;
+      updateModalSubmitState();
     }
   }
 
@@ -1281,6 +1503,15 @@
       parts.pop();
       loadBrowser(parts.join('/'));
     });
+    $('browserSort').addEventListener('change', (ev) => {
+      modal.browserSort = ev.target.value === 'mtime' ? 'mtime' : 'name';
+      loadBrowser(modal.browserPath || '');
+    });
+    $('browserOrder').addEventListener('click', () => {
+      modal.browserOrder = modal.browserOrder === 'asc' ? 'desc' : 'asc';
+      loadBrowser(modal.browserPath || '');
+    });
+    $('browserRefresh').addEventListener('click', () => loadBrowser(modal.browserPath || ''));
     $('browserList').addEventListener('click', (ev) => {
       const item = ev.target.closest('[data-browser-kind]');
       if (!item) return;
@@ -1289,13 +1520,20 @@
       if (kind === 'dir') {
         loadBrowser(rel);
       } else {
+        const sameReady = rel === modal.input && modal.scanStatus === 'ready';
         modal.input = rel;
         modal.browserOpen = false;
         $('inputDisplay').value = rel;
         $('inputValue').value = rel;
         renderBrowser();
         updatePreview();
+        if (!sameReady) scanInputForModal(rel, null);
       }
+    });
+    $('trackEditors').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-track-toggle]');
+      if (!btn) return;
+      toggleTrack(btn.dataset.trackToggle, btn.dataset.track);
     });
     $('outputValue').addEventListener('input', () => {
       modal.outputTouched = true;
@@ -1308,13 +1546,14 @@
     $('crfValue').addEventListener('input', () => {
       const val = $('crfValue').value;
       modal.crf = val === '' ? '' : Number(val);
+      const bounds = crfBounds();
       if (val !== '' && Number.isFinite(Number(val))) {
-        $('crfRange').value = String(Math.max(10, Math.min(35, Number(val))));
+        $('crfRange').value = String(Math.max(bounds.min, Math.min(bounds.max, Number(val))));
       }
       updatePreview();
     });
     $('crfRange').addEventListener('input', () => {
-      modal.crf = Number($('crfRange').value);
+      modal.crf = Math.round(Number($('crfRange').value));
       $('crfValue').value = String(modal.crf);
       updatePreview();
     });
