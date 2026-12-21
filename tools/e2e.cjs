@@ -35,7 +35,7 @@ async function setCrf(page, value) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.4\.3/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.5\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -90,6 +90,10 @@ async function setCrf(page, value) {
   assert((await page.locator('#crfValue').evaluate((el) => el.tagName)) === 'OUTPUT', 'CRF debe ser una etiqueta de solo lectura');
   assert((await page.locator('input#crfValue').count()) === 0, 'no debe haber input de CRF que abra el teclado');
   assert((await page.locator('#btnReloadTracks').innerText()).trim() === '↻', 'recargar pistas solo muestra su icono');
+  const filenameStyle = await page.locator('#scanMetaLine .track-meta-filename').evaluate((el) => ({ overflow: getComputedStyle(el).textOverflow, whiteSpace: getComputedStyle(el).whiteSpace, width: el.getBoundingClientRect().width, parentWidth: el.parentElement.getBoundingClientRect().width }));
+  assert(filenameStyle.overflow === 'ellipsis' && filenameStyle.whiteSpace === 'nowrap' && filenameStyle.width <= filenameStyle.parentWidth + 1, `nombre de origen debe truncarse: ${JSON.stringify(filenameStyle)}`);
+  const inputOverflow = await page.locator('#inputDisplay').evaluate((el) => getComputedStyle(el).textOverflow);
+  assert(inputOverflow === 'ellipsis', 'input de origen debe usar elipsis');
   assert((await page.getAttribute('#btnReloadTracks', 'aria-label')) === 'Recargar pistas', 'aria-label de recargar pistas');
   // Quitar/añadir pistas: añadir audio 2 y quitar subtítulo 2 (spa)
   await page.click('[data-track-toggle="audio"][data-track="2"]');
@@ -140,6 +144,7 @@ async function setCrf(page, value) {
   assert(/Chapter Markers \(siempre\)/.test(detailText), 'summary debe mostrar capítulos siempre');
   assert(/English DTS 5\.1/.test(detailText) && /Français AC3 2\.0/.test(detailText), 'summary debe mostrar las pistas de audio elegidas');
   assert(/SDH/.test(detailText) && !/Forzados/.test(detailText), 'summary debe mostrar las pistas de subtítulos elegidas');
+  await page.waitForFunction(() => /Elementos:\s*12/.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 5000 });
 
   // Editar pendiente desde detalle
   await page.locator('#queueDetail [data-action="edit"]').click();

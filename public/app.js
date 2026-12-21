@@ -15,6 +15,7 @@
   let autoScrollLog = true;
   let historyFilter = { q: '', status: 'all' };
   let polling = false;
+  const subtitleCountsCache = new Map();
   let queueDetailSig = '';
   let historyDetailSig = '';
   let lastHistoryCount = -1;
@@ -378,6 +379,38 @@
     return parts.join(' · ') || 'Pista sin descripción';
   }
 
+  function subtitleCountSummary(trackNumber, job) {
+    const state = subtitleCountsCache.get(job.input);
+    if (!state || state.status === 'loading') return 'calculando…';
+    if (state.status === 'error') return '—';
+    const count = state.counts ? state.counts[String(trackNumber)] : null;
+    return count == null ? '—' : String(count);
+  }
+
+  function ensureSubtitleCountsForSummary(job) {
+    if (!job || !job.input || detailTab !== 'summary') return;
+    const selected = (job.summary && job.summary.subtitles && job.summary.subtitles.source) || [];
+    if (!selected.length) return;
+    const existing = subtitleCountsCache.get(job.input);
+    if (existing && (existing.status === 'loading' || existing.status === 'ready')) return;
+    subtitleCountsCache.set(job.input, { status: 'loading', counts: {} });
+    api('/api/subtitle-counts', { method: 'POST', body: { input: job.input } })
+      .then((res) => {
+        subtitleCountsCache.set(job.input, { status: 'ready', counts: res.counts || {} });
+        queueDetailSig = '';
+        historyDetailSig = '';
+        if (view === 'queue') renderQueueDetail();
+        else if (view === 'history') renderHistoryDetail();
+      })
+      .catch((err) => {
+        subtitleCountsCache.set(job.input, { status: 'error', counts: {}, error: err.message });
+        queueDetailSig = '';
+        historyDetailSig = '';
+        if (view === 'queue') renderQueueDetail();
+        else if (view === 'history') renderHistoryDetail();
+      });
+  }
+
   function summaryTabHtml(job) {
     const s = job.summary;
     if (!s) return `<div class="tab-panel">Sin datos de resumen.</div>`;
@@ -425,7 +458,7 @@
 
     let subHtml = '';
     if (s.subtitles.source && s.subtitles.source.length) {
-      subHtml += `<ul class="kv-list">${s.subtitles.source.map((x) => `<li><span class="track-badge">#${esc(x.trackNumber)}</span> ${esc(subtitleTrackText(x))}</li>`).join('')}</ul>`;
+      subHtml += `<ul class="kv-list">${s.subtitles.source.map((x) => `<li><span class="track-badge">#${esc(x.trackNumber)}</span> ${esc(subtitleTrackText(x))} · <strong>Elementos:</strong> ${esc(subtitleCountSummary(x.trackNumber, job))}</li>`).join('')}</ul>`;
       if (s.subtitles.omittedCount > 0) subHtml += `<span class="line sub">${esc(s.subtitles.omittedCount)} pista${s.subtitles.omittedCount === 1 ? '' : 's'} de subtítulos omitida${s.subtitles.omittedCount === 1 ? '' : 's'}.</span>`;
     } else if (metaStatus === 'scanning') {
       subHtml += `<span class="line sub">Analizando subtítulos de origen…</span>`;
@@ -622,6 +655,7 @@
     }
     empty.hidden = true;
     wrap.hidden = false;
+    ensureSubtitleCountsForSummary(job);
     const sig = `${detailTab}|${JSON.stringify(job)}`;
     if (sig === queueDetailSig) {
       restoreDetailInteractions();
@@ -656,6 +690,7 @@
     }
     empty.hidden = true;
     wrap.hidden = false;
+    ensureSubtitleCountsForSummary(job);
     const sig = `${detailTab}|${JSON.stringify(job)}`;
     if (sig === historyDetailSig) {
       restoreDetailInteractions();
@@ -1103,7 +1138,8 @@
   function renderTrackEditors() {
     if (!modal.meta || !modal.meta.title) return;
     const t = modal.meta.title;
-    $('scanMetaLine').textContent = `${t.name || modal.input} · ${t.durationText} · ${t.width}x${t.height} · Capítulos: ${t.chaptersCount}`;
+    const metaName = t.name || modal.input;
+    $('scanMetaLine').innerHTML = `<span class="track-meta-filename" title="${esc(metaName)}">${esc(metaName)}</span><span class="track-meta-details">${esc(t.durationText)} · ${esc(t.width)}x${esc(t.height)} · Capítulos: ${esc(t.chaptersCount)}</span>`;
     const audioOut = (config.preset.summary.audio && config.preset.summary.audio[0] && config.preset.summary.audio[0].label) || 'Opus · 256 kbps · 7point1';
     $('audioOutputHint').textContent = audioOut;
     const audio = t.audio || [];
@@ -1347,6 +1383,9 @@
         res = await api(`/api/jobs/${encodeURIComponent(modal.jobId)}`, { method: 'PATCH', body });
       } else {
         res = await api('/api/jobs', { method: 'POST', body });
+      }
+      if (res.job && modal.subtitleCountsStatus === 'ready') {
+        subtitleCountsCache.set(res.job.input, { status: 'ready', counts: { ...(modal.subtitleCounts || {}) } });
       }
       closeJobModal();
       await refreshState();

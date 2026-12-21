@@ -162,7 +162,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-soft); p
   transition: border-color .12s, box-shadow .12s;
 }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-.input[readonly] { background: var(--bg-soft); color: var(--text-soft); }
+.input[readonly] { background: var(--bg-soft); color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .input-search { width: 230px; }
 .input-select { width: 180px; }
 
@@ -327,7 +327,9 @@ input[type="range"] { accent-color: var(--accent); }
 .scan-status.scanning { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .track-editors { display: flex; flex-direction: column; gap: 10px; }
 .track-meta-row { display: flex; align-items: flex-start; gap: 8px; }
-.track-meta { flex: 1; min-width: 0; font-size: 12px; color: var(--text-soft); background: var(--bg-soft); border-radius: 8px; padding: 7px 10px; }
+.track-meta { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; color: var(--text-soft); background: var(--bg-soft); border-radius: 8px; padding: 7px 10px; }
+.track-meta-filename { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 650; color: var(--text); }
+.track-meta-details { display: block; margin-top: 1px; font-size: 11.5px; color: var(--text-muted); overflow-wrap: anywhere; }
 .track-meta-row .btn-reload { flex: 0 0 auto; width: 38px; height: 38px; padding: 0; justify-content: center; font-size: 19px; line-height: 1; }
 .track-editor { border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; background: var(--bg); }
 .track-editor-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
