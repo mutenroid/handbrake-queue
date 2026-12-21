@@ -45,6 +45,7 @@
     scanStatus: 'idle',
     scanError: null,
     meta: null,
+    sourceBadges: [],
     audioTracks: [],
     subtitleTracks: [],
     subtitleCounts: {},
@@ -58,6 +59,11 @@
     return String(value == null ? '' : value)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function renderSourceBadges(badges) {
+    if (!Array.isArray(badges) || !badges.length) return '';
+    return `<div class="source-badges">${badges.map((b) => `<span class="src-badge ${esc(b.tone || '')}" title="${esc(b.title || b.label || '')}">${esc(b.label || '')}</span>`).join('')}</div>`;
   }
 
   function formatBytes(bytes) {
@@ -484,7 +490,10 @@
         </div>
         <div class="summary-row">
           <div class="summary-key">Source</div>
-          <div class="summary-val mono">${esc(s.source.path)}</div>
+          <div class="summary-val">
+            <span class="line mono">${esc(s.source.path)}</span>
+            ${renderSourceBadges(s.source.badges)}
+          </div>
         </div>
         <div class="summary-row">
           <div class="summary-key">Title</div>
@@ -1139,7 +1148,7 @@
     if (!modal.meta || !modal.meta.title) return;
     const t = modal.meta.title;
     const metaName = t.name || modal.input;
-    $('scanMetaLine').innerHTML = `<span class="track-meta-filename" title="${esc(metaName)}">${esc(metaName)}</span><span class="track-meta-details">${esc(t.durationText)} · ${esc(t.width)}x${esc(t.height)} · Capítulos: ${esc(t.chaptersCount)}</span>`;
+    $('scanMetaLine').innerHTML = `<span class="track-meta-filename" title="${esc(metaName)}">${esc(metaName)}</span>${renderSourceBadges(modal.sourceBadges)}<span class="track-meta-details">${esc(t.durationText)} · ${esc(t.width)}x${esc(t.height)} · Capítulos: ${esc(t.chaptersCount)}</span>`;
     const audioOut = (config.preset.summary.audio && config.preset.summary.audio[0] && config.preset.summary.audio[0].label) || 'Opus · 256 kbps · 7point1';
     $('audioOutputHint').textContent = audioOut;
     const audio = t.audio || [];
@@ -1174,6 +1183,7 @@
     modal.scanStatus = 'scanning';
     modal.scanError = null;
     modal.meta = null;
+    modal.sourceBadges = [];
     modal.audioTracks = [];
     modal.subtitleTracks = [];
     modal.subtitleCounts = {};
@@ -1194,6 +1204,7 @@
       const baseAudio = initialAudio !== null ? initialAudio : ((res.defaults && res.defaults.audioTracks) || []);
       const baseSubs = initialSubs !== null ? initialSubs : ((res.defaults && res.defaults.subtitleTracks) || []);
       modal.meta = meta;
+      modal.sourceBadges = Array.isArray(res.badges) ? res.badges : [];
       modal.audioTracks = [...new Set(baseAudio.map(Number).filter((n) => audioAvailable.has(n)))].sort((a, b) => a - b);
       modal.subtitleTracks = [...new Set(baseSubs.map(Number).filter((n) => subAvailable.has(n)))].sort((a, b) => a - b);
       modal.scanStatus = 'ready';
@@ -1209,6 +1220,7 @@
       modal.scanStatus = 'error';
       modal.scanError = err.message;
       modal.meta = null;
+      modal.sourceBadges = [];
       renderScanUI();
       updatePreview();
     }
@@ -1274,6 +1286,7 @@
     modal.scanStatus = 'idle';
     modal.scanError = null;
     modal.meta = null;
+    modal.sourceBadges = [];
     modal.audioTracks = [];
     modal.subtitleTracks = [];
     modal.subtitleCounts = {};

@@ -14,7 +14,7 @@ const {
 } = require('./lib/paths');
 const { buildEncodeArgs, buildScanArgs, formatCommand, presetAudioConfig } = require('./lib/command');
 const { loadPreset } = require('./lib/preset');
-const { normalizeTitleSet } = require('./lib/scan');
+const { normalizeTitleSet, sourceBadges } = require('./lib/scan');
 const { createJsonBlockReader, normalizeProgress } = require('./lib/logparse');
 const { annotateJob, formatDuration, formatBytes, buildSummary } = require('./lib/summary');
 const { defaultAudioSelection, defaultSubtitleSelection, normalizeTrackSelection } = require('./lib/tracks');
@@ -1279,6 +1279,7 @@ async function handleApi(req, res, url) {
       ok: true,
       input,
       meta,
+      badges: sourceBadges(meta && meta.title),
       defaults: {
         audioTracks: defaultAudioSelection(meta, PRESET),
         subtitleTracks: defaultSubtitleSelection(meta, PRESET),

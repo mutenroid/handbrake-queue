@@ -35,7 +35,7 @@ async function setCrf(page, value) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.5\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.6\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -80,6 +80,8 @@ async function setCrf(page, value) {
   assert((await page.locator('#audioTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de audio');
   assert((await page.locator('#subtitleTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de subtítulos');
   await page.waitForFunction(() => /Elementos: 12/.test(document.querySelector('#subtitleTrackList')?.innerText || '') && /Elementos: 5/.test(document.querySelector('#subtitleTrackList')?.innerText || ''), null, { timeout: 4000 });
+  const metaBadges = await page.locator('#scanMetaLine .src-badge').allInnerTexts();
+  for (const b of ['UHD', 'HEVC', 'DV']) assert(metaBadges.includes(b), `badge de origen "${b}" en ${JSON.stringify(metaBadges)}`);
   const tracksText = await page.locator('#trackEditors').innerText();
   for (const needle of ['English DTS 5.1', 'Français AC3 2.0', 'SDH', 'Forzados', '48000 Hz', 'PGS', 'Capítulos: 2', 'Elementos: 12', 'Elementos: 5', '1536 kbps', '384 kbps']) {
     assert(tracksText.includes(needle), `editor de pistas debe mostrar "${needle}": ${tracksText.slice(0, 700)}`);
@@ -144,6 +146,8 @@ async function setCrf(page, value) {
   assert(/Chapter Markers \(siempre\)/.test(detailText), 'summary debe mostrar capítulos siempre');
   assert(/English DTS 5\.1/.test(detailText) && /Français AC3 2\.0/.test(detailText), 'summary debe mostrar las pistas de audio elegidas');
   assert(/SDH/.test(detailText) && !/Forzados/.test(detailText), 'summary debe mostrar las pistas de subtítulos elegidas');
+  const summaryBadges = await page.locator('#queueDetail .summary-row .src-badge').allInnerTexts();
+  for (const b of ['UHD', 'HEVC', 'DV']) assert(summaryBadges.includes(b), `badge "${b}" en Summary: ${JSON.stringify(summaryBadges)}`);
   await page.waitForFunction(() => /Elementos:\s*12/.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 5000 });
 
   // Editar pendiente desde detalle

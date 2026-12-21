@@ -359,6 +359,28 @@ input[type="range"] { accent-color: var(--accent); }
 .command-preview summary { cursor: pointer; font-size: 12px; color: var(--text-soft); font-weight: 650; padding: 4px 0; }
 .command-preview pre { margin: 6px 0 0; padding: 10px; background: var(--bg-soft); border-radius: 8px; font-family: var(--mono); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-soft); }
 
+/* ------------------------------------------------ badges de origen */
+.source-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 5px; }
+.track-meta .source-badges { margin-top: 4px; }
+.src-badge {
+  display: inline-block; font-size: 10px; line-height: 1.5; font-weight: 750; letter-spacing: .025em;
+  padding: 1px 6px; border-radius: 5px; border: 1px solid transparent; white-space: nowrap;
+}
+.src-badge.res-uhd { color: var(--amber); background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 38%, transparent); }
+.src-badge.res-qhd { color: var(--violet); background: var(--violet-soft); border-color: color-mix(in srgb, var(--violet) 38%, transparent); }
+.src-badge.res-fhd { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 38%, transparent); }
+.src-badge.res-hd { color: var(--teal); background: var(--teal-soft); border-color: color-mix(in srgb, var(--teal) 38%, transparent); }
+.src-badge.res-sd { color: var(--text-muted); background: var(--bg-soft); border-color: var(--border); }
+.src-badge.codec-hevc { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+.src-badge.codec-h264 { color: var(--text-soft); background: var(--bg-soft); border-color: var(--border); }
+.src-badge.codec-av1 { color: var(--amber); background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 32%, transparent); }
+.src-badge.codec-vp9 { color: var(--green); background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 32%, transparent); }
+.src-badge.codec-other { color: var(--text-muted); background: var(--bg-soft); border-color: var(--border); }
+.src-badge.hdr-dv { color: var(--violet); background: var(--violet-soft); border-color: color-mix(in srgb, var(--violet) 38%, transparent); }
+.src-badge.hdr-hdr10 { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 38%, transparent); }
+.src-badge.hdr-hdr10plus { color: var(--amber); background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 38%, transparent); }
+.src-badge.hdr-hlg { color: var(--teal); background: var(--teal-soft); border-color: color-mix(in srgb, var(--teal) 38%, transparent); }
+
 /* ------------------------------------------------ ajustes */
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .settings-card { min-height: 220px; }

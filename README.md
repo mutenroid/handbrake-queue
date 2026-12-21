@@ -35,6 +35,7 @@ subtítulos**, conservando siempre los capítulos del original.
   calcularlo, en segundo plano y cacheado).
 - Botón **↻ Recargar pistas**: vuelve a escanear el archivo y restaura todas las
   pistas con la selección por defecto del preset.
+- **Badges de la película de origen**: resolución (`UHD`, `QHD`, `FHD`, `HD`, `SD`), códec (`HEVC`, `H.264`, `AV1`, `VP9`…) y HDR (`DV`, `HDR10+`, `HDR10`, `HLG`) en la ficha del archivo y en el Summary.
 - **Capítulos siempre conservados**: el comando añade `--markers` y nunca
   recorta capítulos; el resumen lo indica como `Chapter Markers (siempre)`.
 - **Nombre de salida editable**; por defecto
@@ -54,7 +55,7 @@ subtítulos**, conservando siempre los capítulos del original.
   progreso, FPS, ETA y log en vivo).
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.5.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.6.0` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
