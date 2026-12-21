@@ -1024,14 +1024,24 @@
     };
   }
 
-  function defaultOutputFor(input) {
+  function defaultOutputFor(input, crfValue = modal.crf, denoiseValue = modal.denoise) {
     if (!input) return '';
     const base = input.split('/').pop();
     const dot = base.lastIndexOf('.');
     const stem = dot > 0 ? base.slice(0, dot) : base;
-    const rawCrf = String(modal.crf == null ? '' : modal.crf).trim();
+    const rawCrf = String(crfValue == null ? '' : crfValue).trim();
     const crf = rawCrf === '' || !Number.isFinite(Number(rawCrf)) ? String(crfBounds().default) : String(Number(rawCrf));
-    return `${stem}.CRF${crf}.${modal.denoise}.mkv`;
+    return `${stem}.CRF${crf}.${denoiseValue}.mkv`;
+  }
+
+  function isAutoOutputName(input, output) {
+    if (!input || !output || output.includes('/')) return false;
+    const base = input.split('/').pop();
+    const dot = base.lastIndexOf('.');
+    const stem = dot > 0 ? base.slice(0, dot) : base;
+    const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^${escaped}\\.CRF\\d+(?:\\.\\d+)?\\.(off|light|medium|strong)(?: \\(\\d+\\))?\\.mkv$`);
+    return re.test(output);
   }
 
   function previewCommand() {
@@ -1281,7 +1291,7 @@
     modal.crf = job ? Number(job.crf) : crfBounds().default;
     modal.denoise = job ? job.denoise : config.preset.defaultDenoise;
     modal.input = job ? job.input : '';
-    modal.outputTouched = Boolean(job);
+    modal.outputTouched = job ? !isAutoOutputName(job.input, job.output) : false;
     modal.scanToken += 1;
     modal.scanStatus = 'idle';
     modal.scanError = null;

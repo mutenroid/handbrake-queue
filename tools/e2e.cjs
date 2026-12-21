@@ -35,7 +35,7 @@ async function setCrf(page, value) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.6\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.6\.1/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -155,9 +155,13 @@ async function setCrf(page, value) {
   await page.waitForSelector('#jobModalBackdrop:not([hidden])');
   await page.waitForSelector('#trackEditors:not([hidden])');
   await setCrf(page, 21);
+  await page.locator('input[name="denoise"][value="light"]').check({ force: true });
+  await page.waitForFunction(() => document.querySelector('#outputValue')?.value === 'Children Of Men 2006 2160p.CRF21.light.mkv', null, { timeout: 3000 });
   await page.click('#jobModalSubmit');
   await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
   await page.waitForFunction(() => /Constant Quality 21 \(RF\)/.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.waitForFunction(() => /Denoise \(NLMeans Light\)/.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.waitForFunction(() => /Children Of Men 2006 2160p\.CRF21\.light\.mkv/.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.waitForFunction(() => /SDH/.test(document.querySelector('#queueDetail')?.innerText || '') && !/Forzados/.test(document.querySelector('#queueDetail')?.innerText || ''));
 
   // Iniciar cola: manual
