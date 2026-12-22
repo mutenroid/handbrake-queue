@@ -149,6 +149,36 @@
     setTimeout(() => { try { el.remove(); } catch { /* ignore */ } }, 3600);
   }
 
+  let confirmResolver = null;
+
+  function settleConfirm(result) {
+    const resolver = confirmResolver;
+    confirmResolver = null;
+    $('confirmBackdrop').hidden = true;
+    if (resolver) resolver(result);
+  }
+
+  function uiConfirm({ title = 'Confirmar', message, confirmLabel = 'Aceptar', cancelLabel = 'Cancelar' }) {
+    if (confirmResolver) settleConfirm(false);
+    $('confirmTitle').textContent = title;
+    $('confirmMessage').textContent = message || '';
+    $('confirmAccept').textContent = confirmLabel;
+    $('confirmCancel').textContent = cancelLabel;
+    $('confirmBackdrop').hidden = false;
+    setTimeout(() => { try { $('confirmCancel').focus(); } catch { /* ignore */ } }, 0);
+    return new Promise((resolve) => { confirmResolver = resolve; });
+  }
+
+  function fpsSummary(progress) {
+    const pr = progress || {};
+    const fps = Number(pr.fps);
+    const avg = Number(pr.avgFps);
+    const parts = [];
+    if (Number.isFinite(fps) && fps > 0) parts.push(`${fps.toFixed(2)} fps`);
+    if (Number.isFinite(avg) && avg > 0) parts.push(`media ${avg.toFixed(2)} fps`);
+    return parts.join(' · ');
+  }
+
   async function api(url, options = {}) {
     const opts = { ...options, headers: { ...(options.headers || {}) } };
     if (opts.body && typeof opts.body !== 'string') {
@@ -222,7 +252,8 @@
     if (active) {
       const pr = active.progress || {};
       const pct = Number.isFinite(Number(pr.percent)) ? `${Number(pr.percent).toFixed(2)} %` : 'en curso';
-      qSub.textContent = `${active.output} · ${statusLabel(active.status)} · ${pct}${pendingCount ? ` · ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}` : ''}`;
+      const fps = fpsSummary(pr);
+      qSub.textContent = `${active.output} · ${statusLabel(active.status)} · ${pct}${fps ? ` · ${fps}` : ''}${pendingCount ? ` · ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}` : ''}`;
     } else if (pendingCount > 0) {
       qSub.textContent = `${pendingCount} trabajo${pendingCount === 1 ? '' : 's'} pendiente${pendingCount === 1 ? '' : 's'} · la cola no arranca hasta pulsar «Iniciar cola»`;
     } else {
@@ -244,10 +275,12 @@
     const pr = job.progress || {};
     const pct = Number.isFinite(Number(pr.percent)) ? Math.max(0, Math.min(100, Number(pr.percent))) : 0;
     const cls = job.status === 'paused' ? 'paused' : job.status === 'completed' ? 'completed' : job.status === 'failed' ? 'failed' : '';
+    const live = job.status === 'running' || job.status === 'paused';
+    const fps = live ? fpsSummary(pr) : '';
     return `
       <div class="progress-track"><div class="progress-fill ${cls}" style="width:${pct.toFixed(1)}%"></div></div>
       <div class="progress-line">
-        <span>${job.status === 'running' || job.status === 'paused' ? `${pct.toFixed(2)} %` : ''}</span>
+        <span>${live ? `${pct.toFixed(2)} %${fps ? ` · ${esc(fps)}` : ''}` : ''}</span>
         <span>${job.status === 'running' && pr.etaText ? `ETA ${esc(pr.etaText)}` : ''}</span>
       </div>`;
   }
@@ -628,14 +661,18 @@
     else if (detailTab === 'log') panel = logTabHtml(job);
     else panel = summaryTabHtml(job);
     const pr = job.progress || {};
-    const pct = status === 'running' || status === 'paused' && Number.isFinite(Number(pr.percent)) ? `${Number(pr.percent).toFixed(2)} %` : '';
+    const live = status === 'running' || status === 'paused';
+    const pct = live && Number.isFinite(Number(pr.percent)) ? `${Number(pr.percent).toFixed(2)} %` : '';
+    const fps = live ? fpsSummary(pr) : '';
+    const eta = status === 'running' && pr.etaText ? `ETA ${pr.etaText}` : '';
+    const headerProgress = [pct, fps, eta].filter(Boolean).join(' · ');
     return `
       <div class="detail" data-detail-id="${esc(job.id)}">
         <div class="detail-head">
           <div class="detail-head-top">
             <div style="flex:1;min-width:0">
               <h3 class="detail-title">${esc(job.output)}</h3>
-              <div class="detail-sub">${badgeStatus(status)} ${pct ? `<span style="margin-left:5px">${esc(pct)}</span>` : ''} · ${esc(job.input)}</div>
+              <div class="detail-sub">${badgeStatus(status)} ${headerProgress ? `<span style="margin-left:5px">${esc(headerProgress)}</span>` : ''} · ${esc(job.input)}</div>
             </div>
           </div>
           <div class="detail-actions">${actions}</div>
@@ -858,7 +895,12 @@
         return;
       }
       if (action === 'remove') {
-        if (!confirm('¿Quitar este trabajo de la cola?')) return;
+        const ok = await uiConfirm({
+          title: 'Quitar de la cola',
+          message: '¿Quitar este trabajo de la cola? No se ha iniciado y no se generará ningún archivo.',
+          confirmLabel: 'Quitar trabajo',
+        });
+        if (!ok) return;
         await api(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' });
         if (queueSelectedId === id) queueSelectedId = null;
         await refreshState();
@@ -866,8 +908,15 @@
         return;
       }
       if (action === 'pause' || action === 'resume' || action === 'cancel') {
-        const verb = action === 'pause' ? 'pausar' : action === 'resume' ? 'reanudar' : 'cancelar';
-        if (action === 'cancel' && !confirm('¿Cancelar el trabajo en curso? Se eliminará el archivo parcial.')) return;
+        if (action === 'cancel') {
+          const ok = await uiConfirm({
+            title: 'Cancelar codificación',
+            message: '¿Cancelar el trabajo en curso? La codificación se detendrá y se eliminará el archivo parcial.',
+            confirmLabel: 'Cancelar trabajo',
+            cancelLabel: 'Seguir codificando',
+          });
+          if (!ok) return;
+        }
         await api(`/api/jobs/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
         await refreshState();
         toast(action === 'pause' ? 'Trabajo pausado' : action === 'resume' ? 'Trabajo reanudado' : 'Cancelación solicitada');
@@ -899,7 +948,12 @@
         return;
       }
       if (action === 'delete-history') {
-        if (!confirm('¿Eliminar este registro del historial? El archivo MKV de salida NO se borra.')) return;
+        const ok = await uiConfirm({
+          title: 'Eliminar del historial',
+          message: '¿Eliminar este registro del historial? El archivo MKV de salida NO se borra.',
+          confirmLabel: 'Eliminar registro',
+        });
+        if (!ok) return;
         await api(`/api/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
         if (historySelectedId === id) historySelectedId = null;
         await refreshHistory();
@@ -1581,7 +1635,13 @@
     $('jobModalBackdrop').addEventListener('mousedown', (ev) => {
       if (ev.target === $('jobModalBackdrop')) closeJobModal();
     });
+    $('confirmAccept').addEventListener('click', () => settleConfirm(true));
+    $('confirmCancel').addEventListener('click', () => settleConfirm(false));
+    $('confirmBackdrop').addEventListener('mousedown', (ev) => {
+      if (ev.target === $('confirmBackdrop')) settleConfirm(false);
+    });
     document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && confirmResolver) { settleConfirm(false); return; }
       if (ev.key === 'Escape' && modal.open) closeJobModal();
     });
     $('jobForm').addEventListener('submit', submitJobForm);

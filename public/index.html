@@ -287,6 +287,21 @@
     </div>
   </div>
 
+  <div class="modal-backdrop confirm-backdrop" id="confirmBackdrop" hidden>
+    <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+      <div class="modal-head">
+        <h3 id="confirmTitle">Confirmar</h3>
+      </div>
+      <div class="modal-body confirm-body">
+        <p id="confirmMessage"></p>
+      </div>
+      <div class="modal-foot confirm-foot">
+        <button type="button" class="btn btn-ghost" id="confirmCancel">Cancelar</button>
+        <button type="button" class="btn btn-danger" id="confirmAccept">Aceptar</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
   <script src="/app.js"></script>
 </body>

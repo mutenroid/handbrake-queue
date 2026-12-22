@@ -10,6 +10,10 @@ const { chromium } = require('playwright');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:30527';
 const OUT = process.env.SHOTS_DIR || path.join(__dirname, '..', 'docs', 'screenshots');
 fs.mkdirSync(OUT, { recursive: true });
+const LONG_INPUT = '_ENG_Rambo.III.1988.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.Atmos.7.1-SpaceHD13.mkv';
+if (process.env.E2E_SOURCE_DIR) {
+  fs.writeFileSync(path.join(process.env.E2E_SOURCE_DIR, LONG_INPUT), 'fake video');
+}
 
 function assert(cond, msg) {
   if (!cond) throw new Error(`ASSERT: ${msg}`);
@@ -35,7 +39,7 @@ async function setCrf(page, value) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.6\.1/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.7\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -167,6 +171,23 @@ async function setCrf(page, value) {
   // Iniciar cola: manual
   await page.click('#btnStartQueue');
   await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 6000 });
+  await page.waitForFunction(() => /fps/.test(document.querySelector('#queueList .progress-line')?.innerText || '') && /media/.test(document.querySelector('#queueList .progress-line')?.innerText || ''), null, { timeout: 6000 });
+  const progressLine = await page.locator('#queueList .progress-line').first().innerText();
+  assert(/fps/.test(progressLine) && /media/.test(progressLine), `progreso debe mostrar fps actual y media: ${progressLine}`);
+  assert(/fps/.test(await page.locator('#queueDetail .detail-sub').innerText()), 'cabecera del detalle debe mostrar fps');
+  // Cancelar desde la X de la fila exige confirmación
+  await page.locator('#queueList .job-row.active-job [data-action="cancel"]').click();
+  await page.waitForSelector('#confirmBackdrop:not([hidden])');
+  assert(/Cancelar codificación/.test(await page.locator('#confirmTitle').innerText()), 'diálogo de confirmación al cancelar con X');
+  await page.click('#confirmCancel');
+  await page.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
+  await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
+  // Cancelar desde el botón del detalle también exige confirmación
+  await page.locator('#queueDetail [data-action="cancel"]').click();
+  await page.waitForSelector('#confirmBackdrop:not([hidden])');
+  await page.click('#confirmCancel');
+  await page.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
+  await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.click('#queueDetail [data-tab="statistics"]');
   await page.waitForFunction(() => /Start Time/.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.waitForTimeout(700);
@@ -211,18 +232,25 @@ async function setCrf(page, value) {
   assert(/Rocky/.test(await page.locator('#historyList').innerText()), 'filtro de búsqueda');
   await page.fill('#historySearch', '');
 
-  // Móvil: cola + detalle + footer
+  // Móvil: cola + detalle + footer + nombres largos sin desbordar
+  const longResp = await ctx.request.post(`${BASE}/api/jobs`, { data: { input: LONG_INPUT, crf: 20, denoise: 'light' } });
+  assert(longResp.ok(), 'crear trabajo de nombre largo para prueba móvil');
   const mobile = await ctx.newPage();
   await mobile.setViewportSize({ width: 390, height: 844 });
   await mobile.goto(BASE, { waitUntil: 'networkidle' });
   await mobile.waitForSelector('.topbar');
+  await mobile.waitForFunction(() => document.querySelectorAll('#queueList .job-row').length >= 2);
+  const noOverflowList = await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  assert(noOverflowList, 'la lista móvil no debe desbordar horizontalmente con nombres largos');
   await mobile.screenshot({ path: path.join(OUT, '10-movil-cola.png') });
-  await mobile.locator('#queueList .job-row').first().click();
+  await mobile.locator('#queueList .job-row', { hasText: '_ENG_Rambo.III' }).click();
   await mobile.waitForSelector('#queueDetail .detail');
   await mobile.waitForFunction(() => document.body.classList.contains('mobile-detail'));
-  await mobile.screenshot({ path: path.join(OUT, '11-movil-detalle.png') });
+  const noOverflowDetail = await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  assert(noOverflowDetail, 'el detalle móvil no debe desbordar horizontalmente');
   const mfoot = await mobile.locator('.foot').innerText();
   assert(/HandBrake Queue/.test(mfoot), 'footer móvil');
+  await mobile.screenshot({ path: path.join(OUT, '11-movil-detalle.png') });
   await mobile.click('#queueDetail [data-action="back"]');
   await mobile.waitForFunction(() => !document.body.classList.contains('mobile-detail'));
 
