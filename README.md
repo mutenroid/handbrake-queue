@@ -220,6 +220,11 @@ Variables de entorno útiles:
 
 ## Despliegue
 
+El despliegue ejecuta antes `scripts/check-idle.cjs` y **aborta** si la app tiene
+un trabajo activo o en pausa (o la cola en marcha), para no interrumpir una
+codificación. Solo en el primer despliegue, si la app aún no responde, continúa.
+Se puede forzar conscientemente con `SKIP_IDLE_CHECK=1`.
+
 Puerto `30527`, contenedor `node:26-trixie-slim`, usuario `568:568`.
 
 Montajes:

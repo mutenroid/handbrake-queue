@@ -9,6 +9,13 @@ DATA_DIR="/deploy/handbrake-queue/data"
 VERSION="$(node -p "require('$ROOT/package.json').version")"
 HB_VERSION="$(tr -d '[:space:]' < "$ROOT/handbrake.version")"
 
+# No desplegar mientras haya una codificación activa o en pausa: el reinicio
+# del contenedor la interrumpiría. Se puede omitir conscientemente con
+# SKIP_IDLE_CHECK=1.
+if [[ "${SKIP_IDLE_CHECK:-0}" != "1" ]]; then
+  node "$ROOT/scripts/check-idle.cjs"
+fi
+
 [[ -x "$ROOT/vendor/bin/handbrake-cli" && -x "$ROOT/vendor/hb/bin/HandBrakeCLI" ]] || {
   echo "faltan binarios de HandBrakeCLI: ejecuta scripts/fetch-handbrake.sh" >&2; exit 1;
 }
