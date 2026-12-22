@@ -18,6 +18,7 @@ const { normalizeTitleSet, sourceBadges } = require('./lib/scan');
 const { createJsonBlockReader, normalizeProgress } = require('./lib/logparse');
 const { annotateJob, formatDuration, formatBytes, buildSummary } = require('./lib/summary');
 const { defaultAudioSelection, defaultSubtitleSelection, normalizeTrackSelection } = require('./lib/tracks');
+const { createPosterService } = require('./lib/posters');
 
 // ---------------------------------------------------------------- configuración
 const PORT = Number(process.env.PORT || 8080);
@@ -63,6 +64,7 @@ try {
   process.exit(1);
 }
 
+const posterService = createPosterService({ dataDir: DATA_DIR });
 let state = { queue: [], history: [], queueRunning: false, queuePaused: false };
 let storage = { free: null, total: null };
 let settings = { ...DEFAULT_SETTINGS };
@@ -523,6 +525,69 @@ function scheduleScan(job) {
     });
 }
 
+// ------------------------------------------------------------------ carátulas
+function applyPoster(job, art) {
+  const entry = art || {};
+  job.poster = entry.poster || null;
+  job.posterTitle = entry.matched || null;
+  job.posterYear = entry.year || null;
+  job.posterTmdbId = entry.tmdbId || null;
+  job.posterKind = entry.kind || null;
+  job.posterCheckedAt = entry.checked || Date.now();
+}
+
+function schedulePoster(job, { waitMs = 0 } = {}) {
+  const hit = posterService.cached(job.input);
+  if (hit && hit.poster) {
+    applyPoster(job, hit);
+    return Promise.resolve(job);
+  }
+  const task = posterService.lookup(job.input)
+    .then((art) => {
+      applyPoster(job, art || {});
+      touchJob(job);
+      schedulePersist(60);
+      return job;
+    })
+    .catch((err) => {
+      console.error('[handbrake-queue] no se pudo obtener carátula:', err.message);
+      return job;
+    });
+  if (waitMs > 0) return Promise.race([task, sleep(waitMs)]);
+  return task;
+}
+
+async function servePoster(req, res, url) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method Not Allowed');
+    return;
+  }
+  let pathname;
+  try { pathname = decodeURIComponent(url.pathname); } catch { pathname = ''; }
+  const info = posterService.fileFor(pathname);
+  if (!info) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+    return;
+  }
+  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+  const headers = {
+    'Content-Type': 'image/jpeg',
+    'Content-Length': info.size,
+    'Cache-Control': 'public, max-age=86400',
+    'ETag': etag,
+  };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, { ETag: etag, 'Cache-Control': 'public, max-age=86400' });
+    res.end();
+    return;
+  }
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') { res.end(); return; }
+  fs.createReadStream(info.file).pipe(res);
+}
+
 // ------------------------------------------------------- recuento de subtítulos
 function subtitleCountCachePath(inputRel, st) {
   const key = crypto.createHash('sha1')
@@ -727,9 +792,16 @@ async function createJobInternal(body) {
     progress: null,
     stats: {},
     error: null,
+    poster: null,
+    posterTitle: null,
+    posterYear: null,
+    posterTmdbId: null,
+    posterKind: null,
     logFile: `logs/${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}.log`,
   };
   state.queue.push(job);
+  await persistNow();
+  await schedulePoster(job, { waitMs: 2200 });
   await persistNow();
   if (state.queueRunning) setImmediate(kick);
   return job;
@@ -780,6 +852,10 @@ async function updatePendingJob(id, body) {
   job.meta = meta;
   job.metaStatus = 'ready';
   job.metaError = null;
+  if (inputChanged || !job.poster) {
+    applyPoster(job, {});
+    await schedulePoster(job, { waitMs: 1500 });
+  }
   touchJob(job);
   await persistNow();
   return job;
@@ -1698,6 +1774,14 @@ async function initialize() {
       setImmediate(() => scheduleScan(job));
     }
   }
+  // carátulas TMDB para trabajos existentes sin póster (cola y últimos del historial)
+  const posterJobs = [...state.queue, ...state.history.slice(0, 30)].filter((job) => job && !job.poster);
+  if (posterJobs.length) {
+    setImmediate(async () => {
+      for (const job of posterJobs) await schedulePoster(job);
+      await persistNow();
+    });
+  }
 }
 
 let server;
@@ -1706,7 +1790,9 @@ async function start() {
   server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (url.pathname.startsWith('/api/')) {
+      if (url.pathname.startsWith('/posters/')) {
+        await servePoster(req, res, url);
+      } else if (url.pathname.startsWith('/api/')) {
         await handleApi(req, res, url);
       } else {
         await serveStatic(req, res, url);

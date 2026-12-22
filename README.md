@@ -57,13 +57,17 @@ subtítulos**, conservando siempre los capítulos del original.
 - **Iniciar / Pausar / Reanudar** (un solo botón en la cabecera y en el detalle del trabajo activo): pausa/reanuda el trabajo en curso y toda la cola.
 - **Detener** (botón rojo con confirmación, también en el detalle): aborta el trabajo activo esté codificando o en pausa, lo marca como **cancelado** y conserva los pendientes. El estado **fallido** queda reservado para errores técnicos (OOM, disco lleno, salida inválida, etc.).
 - **Eliminar trabajo** solo aparece en trabajos pendientes o del historial (nunca en curso o en pausa).
+- **Carátulas de TMDB**: cada trabajo de la cola (y del historial) muestra a la izquierda su carátula, identificando película o serie por el nombre del archivo. Misma API v3 de TMDB (`language=es-ES`, título localizado y original, año) y misma clave que `handbrake-monitor`:
+  - clave en `TMDB_API_KEY` o en `data/secrets.json` (`{"tmdbApiKey":"…"}`, nunca en Git);
+  - imágenes en `data/posters/<tmdbId>.jpg`, servidas en `/posters/<tmdbId>.jpg` (el navegador no llama a TMDB);
+  - caché en `data/posters.json` (negativas 7 días) y consultas serializadas.
 - **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
 - **Progreso con FPS**: la cola y la cabecera del detalle muestran porcentaje, FPS actuales, media y ETA.
 - **Confirmación de cancelación**: tanto la X de la fila como el botón Cancelar del detalle abren un diálogo de confirmación.
 - **Sin desbordamientos horizontales** con nombres de archivo largos en móvil.
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.9.2` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.10.0` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
@@ -106,6 +110,7 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 - `lib/logparse.js`: parser de bloques JSON de HandBrakeCLI.
 - `lib/scan.js`: normalización de metadatos del título.
 - `lib/tracks.js`: selección por defecto y validación de pistas de audio/subtítulos.
+- `lib/posters.js`: identificación de película/serie, búsqueda TMDB, descarga y caché de carátulas.
 - `lib/summary.js`: resumen efectivo y estadísticas para la interfaz.
 - `public/`: SPA móvil (sin paso de compilación).
 - `presets/handbrake-preset.json`: preset original (sin modificar).
@@ -215,7 +220,7 @@ Variables de entorno útiles:
 | `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
 | `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
 | `FFPROBE_PATH` | `$BIN_DIR/ffprobe` | ffprobe para contar elementos de subtítulos |
-| `VERSION` | `0.4.0` | Versión de la app (compose) |
+| `VERSION` | `0.10.0` | Versión de la app (compose) |
 | `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
 
 ## Despliegue

@@ -329,6 +329,14 @@
       </div>`;
   }
 
+  function jobPosterHtml(job) {
+    const title = [job.posterTitle, job.posterYear].filter(Boolean).join(' · ');
+    if (job.poster) {
+      return `<div class="job-poster" title="${esc(title || 'Carátula TMDB')}"><img src="${esc(job.poster)}" alt="${esc(title ? `Carátula de ${title}` : 'Carátula')}" loading="lazy"></div>`;
+    }
+    return `<div class="job-poster placeholder" title="${esc(job.posterCheckedAt ? 'Sin carátula en TMDB' : 'Buscando carátula en TMDB…')}" aria-hidden="true">🎞</div>`;
+  }
+
   function queueRowHtml(job, index, pendingList) {
     const selected = job.id === queueSelectedId ? 'selected' : '';
     const activeCls = job.id === state.activeId ? 'active-job' : '';
@@ -343,18 +351,23 @@
     const showProgress = ['running', 'paused', 'completed', 'failed'].includes(job.status);
     return `
       <div class="job-row ${selected} ${activeCls}" data-id="${esc(job.id)}" data-kind="queue" role="button" tabindex="0">
-        <div class="job-row-top">
-          <div class="job-name">${esc(job.output)}</div>
-          <div class="job-row-actions">${actions}</div>
+        <div class="job-row-main">
+          ${jobPosterHtml(job)}
+          <div class="job-body">
+            <div class="job-row-top">
+              <div class="job-name">${esc(job.output)}</div>
+              <div class="job-row-actions">${actions}</div>
+            </div>
+            <div class="job-meta">
+              ${badgeStatus(job.status)}
+              <span class="chip">CRF ${esc(job.crf)}</span>
+              <span class="chip">${esc(denoiseShort(job.denoise))}</span>
+              ${job.status === 'paused' ? '<span class="chip">en pausa</span>' : ''}
+            </div>
+            <div class="detail-sub" style="font-size:11px">${esc(job.input)}</div>
+            ${showProgress ? jobProgressBar(job) : ''}
+          </div>
         </div>
-        <div class="job-meta">
-          ${badgeStatus(job.status)}
-          <span class="chip">CRF ${esc(job.crf)}</span>
-          <span class="chip">${esc(denoiseShort(job.denoise))}</span>
-          ${job.status === 'paused' ? '<span class="chip">en pausa</span>' : ''}
-        </div>
-        <div class="detail-sub" style="font-size:11px">${esc(job.input)}</div>
-        ${showProgress ? jobProgressBar(job) : ''}
       </div>`;
   }
 
@@ -397,17 +410,22 @@
     const date = ended || job.updatedAt || job.createdAt;
     return `
       <div class="job-row ${selected}" data-id="${esc(job.id)}" data-kind="history" role="button" tabindex="0">
-        <div class="job-row-top">
-          <div class="job-name">${esc(job.output)}</div>
+        <div class="job-row-main">
+          ${jobPosterHtml(job)}
+          <div class="job-body">
+            <div class="job-row-top">
+              <div class="job-name">${esc(job.output)}</div>
+            </div>
+            <div class="job-meta">
+              ${badgeStatus(job.status)}
+              <span class="chip">CRF ${esc(job.crf)}</span>
+              <span class="chip">${esc(denoiseShort(job.denoise))}</span>
+              ${size ? `<span class="chip">${esc(formatBytes(size))}</span>` : ''}
+            </div>
+            <div class="detail-sub" style="font-size:11px">${esc(job.input)}</div>
+            <div class="progress-line"><span>${esc(formatDateTime(date))}</span><span>${started ? esc(dur) : ''}</span></div>
+          </div>
         </div>
-        <div class="job-meta">
-          ${badgeStatus(job.status)}
-          <span class="chip">CRF ${esc(job.crf)}</span>
-          <span class="chip">${esc(denoiseShort(job.denoise))}</span>
-          ${size ? `<span class="chip">${esc(formatBytes(size))}</span>` : ''}
-        </div>
-        <div class="detail-sub" style="font-size:11px">${esc(job.input)}</div>
-        <div class="progress-line"><span>${esc(formatDateTime(date))}</span><span>${started ? esc(dur) : ''}</span></div>
       </div>`;
   }
 

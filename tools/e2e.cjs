@@ -39,7 +39,7 @@ async function setCrf(page, value) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.9\.2/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.10\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   assert(/libres/.test(await page.locator('#storageBadge').innerText()), 'espacio libre visible donde estaba la versión');
   assert((await page.locator('#btnStopQueue').isDisabled()), 'detener cola deshabilitado sin actividad');
@@ -127,6 +127,12 @@ async function setCrf(page, value) {
   await page.click('#jobModalSubmit');
   await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
   await page.waitForSelector('#queueList .job-row');
+  if (process.env.EXPECT_POSTERS === '1') {
+    await page.waitForFunction(() => {
+      const img = document.querySelector('#queueList .job-poster img');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 6000 });
+  }
   await page.waitForFunction(() => /3840x2160 storage/.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 5000 });
 
   // Segundo trabajo vía UI (off denoise)
@@ -228,6 +234,12 @@ async function setCrf(page, value) {
   assert((await page.locator('#btnStopQueue').isDisabled()), 'detener cola deshabilitado al terminar');
   await page.click('#navHistory');
   await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length >= 2, null, { timeout: 5000 });
+  if (process.env.EXPECT_POSTERS === '1') {
+    await page.waitForFunction(() => {
+      const img = document.querySelector('#historyList .job-poster img');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 6000 });
+  }
   await page.screenshot({ path: path.join(OUT, '08-historial.png') });
   await page.locator('#historyList .job-row').first().click();
   await page.waitForSelector('#historyDetail .detail');
@@ -274,7 +286,7 @@ async function setCrf(page, value) {
   const noOverflowDetail = await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   assert(noOverflowDetail, 'el detalle móvil no debe desbordar horizontalmente');
   const mfoot = await mobile.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(mfoot) && /v0\.9\.2/.test(mfoot), `footer móvil con versión: ${mfoot}`);
+  assert(/HandBrake Queue/.test(mfoot) && /v0\.10\.0/.test(mfoot), `footer móvil con versión: ${mfoot}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(mfoot), 'footer móvil con versión HandBrakeCLI');
   const storageBadge = await mobile.locator('#storageBadge').innerText();
   assert(/libres/.test(storageBadge), `espacio libre en cabecera móvil: ${storageBadge}`);
