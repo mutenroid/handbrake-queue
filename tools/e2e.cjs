@@ -184,34 +184,32 @@ async function setCrf(page, value) {
   const progressLine = await page.locator('#queueList .progress-line').first().innerText();
   assert(/fps/.test(progressLine) && /media/.test(progressLine), `progreso debe mostrar fps actual y media: ${progressLine}`);
   assert(/fps/.test(await page.locator('#queueDetail .detail-sub').innerText()), 'cabecera del detalle debe mostrar fps');
-  // No hay pausa ni eliminar por trabajo activo
+  // No hay pausa ni eliminar por trabajo activo, ni botones de cola dentro del detalle
   assert((await page.locator('#queueList .job-row.active-job [data-action]').count()) === 0, 'fila activa sin acciones por trabajo');
-  assert((await page.locator('#queueDetail [data-action="remove"], #queueDetail [data-action="pause"], #queueDetail [data-action="cancel"]').count()) === 0, 'detalle activo sin acciones de pausa/eliminar');
-  // Detener cola desde el botón superior exige confirmación
+  assert((await page.locator('#queueDetail [data-action="remove"], #queueDetail [data-action="pause"], #queueDetail [data-action="cancel"], #queueDetail [data-action="toggle-queue"], #queueDetail [data-action="stop-queue"]').count()) === 0, 'detalle activo sin acciones de pausa/eliminar/detener');
+  // Detener cola (botón global) exige confirmación
   await page.click('#btnStopQueue');
   await page.waitForSelector('#confirmBackdrop:not([hidden])');
   assert(/Detener cola/.test(await page.locator('#confirmTitle').innerText()), 'diálogo de confirmación al detener cola');
   await page.click('#confirmCancel');
   await page.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
   await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
-  // Detener cola desde el detalle también exige confirmación
-  await page.locator('#queueDetail [data-action="stop-queue"]').click();
-  await page.waitForSelector('#confirmBackdrop:not([hidden])');
-  await page.click('#confirmCancel');
-  await page.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
-  await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.click('#queueDetail [data-tab="statistics"]');
+  // Pulsar el trabajo en codificación desde otra pestaña abre Summary por defecto
+  await page.locator('#queueList .job-row:not(.active-job)').click();
+  await page.locator('#queueList .job-row.active-job').click();
+  await page.waitForFunction(() => document.querySelector('#queueDetail .tab-btn.active')?.textContent === 'Summary');
   await page.click('#queueDetail [data-tab="statistics"]');
   await page.waitForFunction(() => /Start Time/.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(OUT, '05-cola-statistics.png') });
 
-  // Pausar cola desde detalle (pausa el trabajo y toda la cola) y reanudar desde cabecera
-  await page.click('#queueDetail [data-action="toggle-queue"]');
+  // Pausar cola (botón global) y reanudar
+  await page.click('#btnToggleQueue');
   await page.waitForFunction(() => /pausado/i.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.waitForFunction(() => /En pausa/.test(document.querySelector('#queueStateText')?.textContent || ''));
   assert((await page.locator('#btnToggleQueue').innerText()).trim() === 'Reanudar', 'botón cola debe cambiar a Reanudar');
-  assert((await page.locator('#queueDetail [data-action="toggle-queue"]').innerText()).trim() === 'Reanudar', 'detalle debe ofrecer Reanudar');
-  assert((await page.locator('#queueDetail [data-action="stop-queue"]').innerText()).trim() === 'Detener', 'detalle debe ofrecer Detener');
+  assert((await page.locator('#queueDetail [data-action="toggle-queue"], #queueDetail [data-action="stop-queue"]').count()) === 0, 'detalle sin botones de cola');
   assert((await page.locator('#queueDetail [data-action="remove"]').count()) === 0, 'no se puede eliminar un trabajo en pausa');
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, '06-cola-pausado.png') });
@@ -252,6 +250,13 @@ async function setCrf(page, value) {
   await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length === 1);
   assert(/Rocky/.test(await page.locator('#historyList').innerText()), 'filtro de búsqueda');
   await page.fill('#historySearch', '');
+  // En historial, pulsar otro trabajo abre Summary por defecto
+  await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length >= 2);
+  await page.locator('#historyList .job-row').nth(0).click();
+  await page.waitForSelector('#historyDetail .detail');
+  await page.click('#historyDetail [data-tab="statistics"]');
+  await page.locator('#historyList .job-row').nth(1).click();
+  await page.waitForFunction(() => document.querySelector('#historyDetail .tab-btn.active')?.textContent === 'Summary');
 
   // Móvil: cola + detalle + footer + nombres largos sin desbordar
   const longResp = await ctx.request.post(`${BASE}/api/jobs`, { data: { input: LONG_INPUT, crf: 20, denoise: 'light' } });
@@ -277,6 +282,21 @@ async function setCrf(page, value) {
   await mobile.screenshot({ path: path.join(OUT, '11-movil-detalle.png') });
   await mobile.click('#queueDetail [data-action="back"]');
   await mobile.waitForFunction(() => !document.body.classList.contains('mobile-detail'));
+
+  // Eliminar un trabajo del historial en móvil vuelve al listado del historial
+  await mobile.click('#navHistory');
+  await mobile.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length >= 2);
+  const historyBefore = await mobile.locator('#historyList .job-row').count();
+  await mobile.locator('#historyList .job-row').first().click();
+  await mobile.waitForSelector('#historyDetail .detail');
+  await mobile.click('#historyDetail [data-action="delete-history"]');
+  await mobile.waitForSelector('#confirmBackdrop:not([hidden])');
+  await mobile.click('#confirmAccept');
+  await mobile.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
+  await mobile.waitForFunction((n) => document.querySelectorAll('#historyList .job-row').length === n - 1, historyBefore);
+  await mobile.waitForFunction(() => !document.body.classList.contains('mobile-detail'));
+  assert(!(await mobile.locator('#historyDetailPane').isVisible()), 'el detalle debe ocultarse tras eliminar');
+  assert((await mobile.locator('#historyList').isVisible()), 'listado del historial visible tras eliminar');
 
   // Limpiar el pendiente duplicado para dejar el entorno de prueba limpio
   const st = await (await ctx.request.get(`${BASE}/api/state`)).json();

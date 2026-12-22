@@ -674,15 +674,10 @@
     const s = job.summary || {};
     const status = job.status;
     const isPending = status === 'pending';
-    const isActive = status === 'running' || status === 'paused';
     let actions = '<button class="btn btn-small btn-ghost mobile-back" data-action="back">← Volver</button>';
     if (isPending) {
       actions += `<button class="btn btn-small" data-action="edit" data-id="${esc(job.id)}">Editar</button>`;
       actions += `<button class="btn btn-small btn-danger" data-action="remove" data-id="${esc(job.id)}">Quitar de la cola</button>`;
-    } else if (isActive) {
-      const queueRunning = Boolean(state && state.queueRunning);
-      actions += `<button class="btn btn-small ${queueRunning ? 'btn-warn' : 'btn-success'}" data-action="toggle-queue">${queueRunning ? 'Pausar' : 'Reanudar'}</button>`;
-      actions += `<button class="btn btn-small btn-danger" data-action="stop-queue">Detener</button>`;
     }
     if (location === 'history') {
       actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
@@ -826,11 +821,17 @@
   async function refreshState() {
     const next = await api('/api/state');
     state = next;
+    const previousQueueSelected = queueSelectedId;
     if (queueSelectedId && !state.queue.some((j) => j.id === queueSelectedId)) {
       queueSelectedId = state.activeId || (state.queue[0] ? state.queue[0].id : null);
     }
     if (!queueSelectedId && state.queue.length) {
       queueSelectedId = state.activeId || state.queue[0].id;
+    }
+    if (queueSelectedId !== previousQueueSelected) {
+      detailTab = 'summary';
+      queueDetailSig = '';
+      logState = { jobId: null, text: '', fetchedAt: 0 };
     }
     if (document.body.classList.contains('mobile-detail') && view === 'queue' && !selectedQueueJob()) {
       document.body.classList.remove('mobile-detail');
@@ -838,12 +839,9 @@
     if (state.counts.history !== lastHistoryCount || !historyLoaded) {
       await refreshHistory();
     }
-    if (view === 'history' && !historySelectedId && visibleHistory().length) {
-      historySelectedId = visibleHistory()[0].id;
-    }
     renderAll();
     if (view === 'history' && historyFilter && historySelectedId && !historyJobs.some((j) => j.id === historySelectedId)) {
-      historySelectedId = visibleHistory()[0] ? visibleHistory()[0].id : null;
+      historySelectedId = null;
       renderHistoryDetail();
     }
   }
@@ -855,10 +853,6 @@
     lastHistoryCount = state ? state.counts.history : historyJobs.length;
     if (historySelectedId && !historyJobs.some((j) => j.id === historySelectedId)) {
       historySelectedId = null;
-    }
-    if (!historySelectedId && historyJobs.length) {
-      const visible = visibleHistory();
-      if (visible.length && view === 'history') historySelectedId = visible[0].id;
     }
   }
 
@@ -975,14 +969,6 @@
         toast('Trabajo quitado de la cola');
         return;
       }
-      if (action === 'toggle-queue') {
-        await toggleQueue();
-        return;
-      }
-      if (action === 'stop-queue') {
-        await requestStopQueue();
-        return;
-      }
       if (action === 'move-up' || action === 'move-down') {
         if (!state) return;
         const pending = state.queue.filter((j) => j.status === 'pending').map((j) => j.id);
@@ -1017,8 +1003,13 @@
         if (!ok) return;
         await api(`/api/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
         if (historySelectedId === id) historySelectedId = null;
+        detailTab = 'summary';
+        historyDetailSig = '';
+        document.body.classList.remove('mobile-detail');
         await refreshHistory();
         await refreshState();
+        renderHistoryList();
+        renderHistoryDetail();
         toast('Registro eliminado del historial');
         return;
       }
@@ -1029,6 +1020,10 @@
 
   function switchView(nextView) {
     view = nextView;
+    detailTab = 'summary';
+    queueDetailSig = '';
+    historyDetailSig = '';
+    logState = { jobId: null, text: '', fetchedAt: 0 };
     document.body.classList.remove('mobile-detail');
     $('viewQueue').hidden = view !== 'queue';
     $('viewHistory').hidden = view !== 'history';
@@ -1041,10 +1036,6 @@
     } else if (view === 'history') {
       refreshHistory()
         .then(() => {
-          if (!historySelectedId) {
-            const visible = visibleHistory();
-            if (visible.length) historySelectedId = visible[0].id;
-          }
           renderHistoryList();
           renderHistoryDetail();
         })
