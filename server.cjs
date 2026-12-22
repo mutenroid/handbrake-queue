@@ -63,7 +63,8 @@ try {
   process.exit(1);
 }
 
-let state = { queue: [], history: [], queueRunning: false };
+let state = { queue: [], history: [], queueRunning: false, queuePaused: false };
+let storage = { free: null, total: null };
 let settings = { ...DEFAULT_SETTINGS };
 let active = null;
 let scanning = new Map();
@@ -137,10 +138,24 @@ async function atomicWriteJson(file, value) {
   await fsp.rename(tmp, file);
 }
 
+async function refreshStorage() {
+  try {
+    const st = await fsp.statfs(DEST_DIR);
+    storage = {
+      free: Number(st.bavail) * Number(st.bsize),
+      total: Number(st.blocks) * Number(st.bsize),
+    };
+  } catch {
+    storage = { free: null, total: null };
+  }
+  return storage;
+}
+
 function persistNow() {
   const queueSnapshot = {
     version: 1,
     queueRunning: state.queueRunning,
+    queuePaused: state.queuePaused,
     jobs: state.queue,
   };
   const historySnapshot = { version: 1, jobs: state.history };
@@ -188,7 +203,10 @@ function statePayload() {
     handbrakeVersion: HANDBRAKE_VERSION,
     handbrakeAvailable: fs.existsSync(HB_CLI),
     queueRunning: state.queueRunning,
+    queuePaused: state.queuePaused,
     activeId: activeJob ? activeJob.id : null,
+    storage: { ...storage },
+    storageLabel: DEST_LABEL,
     counts: {
       pending: state.queue.filter((j) => j.status === 'pending').length,
       active: state.queue.filter((j) => j.status === 'running' || j.status === 'paused').length,
@@ -774,7 +792,10 @@ function removePendingJob(id) {
   if (job.status !== 'pending') fail(409, 'no se puede eliminar un trabajo en curso; cancélalo primero');
   state.queue.splice(idx, 1);
   // mantener idle si ya no hay nada pendiente
-  if (!state.queue.some((j) => j.status === 'pending') && !active) state.queueRunning = false;
+  if (!state.queue.some((j) => j.status === 'pending') && !active) {
+    state.queueRunning = false;
+    state.queuePaused = false;
+  }
   return job;
 }
 
@@ -806,7 +827,10 @@ function kick() {
   if (!state.queueRunning) return;
   const next = state.queue.find((j) => j.status === 'pending');
   if (!next) {
-    if (!state.queue.length) state.queueRunning = false;
+    if (!state.queue.length) {
+      state.queueRunning = false;
+      state.queuePaused = false;
+    }
     persistNow();
     return;
   }
@@ -853,6 +877,7 @@ async function startJob(job) {
     stdout: null,
     stderr: null,
     cancelRequested: false,
+    stopRequested: false,
     finished: false,
     timers: [],
     lastStatAt: 0,
@@ -970,7 +995,10 @@ async function finishJob(current, code, signal, spawnError) {
   const tmpAbs = (() => { try { return tempAbsFor(job); } catch { return null; } })();
   const finalAbs = (() => { try { return resolveInside(DEST_DIR, job.output).abs; } catch { return null; } })();
 
-  if (current.cancelRequested) {
+  if (current.stopRequested) {
+    finalStatus = 'failed';
+    errorMessage = 'Detenido por el usuario al detener la cola';
+  } else if (current.cancelRequested) {
     finalStatus = 'cancelled';
     errorMessage = 'Cancelado por el usuario';
   } else if (closing) {
@@ -1031,7 +1059,10 @@ async function finishJob(current, code, signal, spawnError) {
     // ya no estaba en cola; continuar
   }
   state.history.unshift(job);
-  if (!state.queue.some((j) => j.status === 'pending')) state.queueRunning = false;
+  if (!state.queue.some((j) => j.status === 'pending')) {
+    state.queueRunning = false;
+    state.queuePaused = false;
+  }
   await persistNow();
   setImmediate(kick);
 }
@@ -1088,6 +1119,56 @@ async function cancelActiveJob(id) {
   t1.unref(); t2.unref();
   await persistNow();
   return job;
+}
+
+async function pauseQueue() {
+  state.queueRunning = false;
+  state.queuePaused = true;
+  if (active && active.job.status === 'running') {
+    await pauseActiveJob(active.job.id);
+  }
+  await persistNow();
+  return statePayload();
+}
+
+async function startOrResumeQueue() {
+  if (!pendingJobs().length && !active) fail(409, 'no hay trabajos pendientes en la cola');
+  if (active && active.job.status === 'paused') {
+    await resumeActiveJob(active.job.id);
+  }
+  state.queuePaused = false;
+  state.queueRunning = true;
+  await persistNow();
+  setImmediate(kick);
+  return statePayload();
+}
+
+async function stopQueue() {
+  state.queueRunning = false;
+  state.queuePaused = false;
+  let abortedId = null;
+  if (active) {
+    const current = active;
+    const job = current.job;
+    current.stopRequested = true;
+    abortedId = job.id;
+    logMarker(job, 'Detención de la cola solicitada por el usuario');
+    if (!writeStdin(current, 'q\n')) {
+      try { current.child && current.child.kill('SIGTERM'); } catch { /* ignore */ }
+    }
+    const t1 = setTimeout(() => {
+      if (current.finished) return;
+      try { current.child && current.child.kill('SIGTERM'); } catch { /* ignore */ }
+    }, 2000);
+    const t2 = setTimeout(() => {
+      if (current.finished) return;
+      try { current.child && current.child.kill('SIGKILL'); } catch { /* ignore */ }
+    }, 5000);
+    current.timers.push(t1, t2);
+    t1.unref(); t2.unref();
+  }
+  await persistNow();
+  return { ...statePayload(), abortedId };
 }
 
 async function duplicateHistoryJob(id) {
@@ -1218,6 +1299,7 @@ async function handleApi(req, res, url) {
       uptime: Math.round((Date.now() - startedAt) / 1000),
       preset: PRESET.name,
       queueRunning: state.queueRunning,
+      queuePaused: state.queuePaused,
       activeId: active ? active.job.id : null,
       counts: {
         pending: state.queue.filter((j) => j.status === 'pending').length,
@@ -1251,6 +1333,7 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/state' && method === 'GET') {
+    await refreshStorage();
     json(res, 200, statePayload());
     return;
   }
@@ -1320,18 +1403,17 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/queue/start' && method === 'POST') {
-    if (!pendingJobs().length && !active) fail(409, 'no hay trabajos pendientes en la cola');
-    state.queueRunning = true;
-    await persistNow();
-    setImmediate(kick);
-    json(res, 200, statePayload());
+    json(res, 200, await startOrResumeQueue());
     return;
   }
 
   if (p === '/api/queue/pause' && method === 'POST') {
-    state.queueRunning = false;
-    await persistNow();
-    json(res, 200, statePayload());
+    json(res, 200, await pauseQueue());
+    return;
+  }
+
+  if (p === '/api/queue/stop' && method === 'POST') {
+    json(res, 200, await stopQueue());
     return;
   }
 
@@ -1552,6 +1634,8 @@ async function initialize() {
   state.queue = Array.isArray(qDoc.jobs) ? qDoc.jobs : [];
   state.history = Array.isArray(hDoc.jobs) ? hDoc.jobs : [];
   state.queueRunning = false; // la cola siempre se reanuda manualmente
+  state.queuePaused = false;
+  await refreshStorage();
 
   let changed = false;
   const remaining = [];

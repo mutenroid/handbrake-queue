@@ -66,6 +66,16 @@
     return `<div class="source-badges">${badges.map((b) => `<span class="src-badge ${esc(b.tone || '')}" title="${esc(b.title || b.label || '')}">${esc(b.label || '')}</span>`).join('')}</div>`;
   }
 
+  function formatSpace(bytes) {
+    if (!Number.isFinite(Number(bytes))) return '—';
+    let value = Number(bytes);
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+    const text = value >= 100 || i === 0 ? String(Math.round(value)) : value.toFixed(1).replace('.', ',');
+    return `${text} ${units[i]}`;
+  }
+
   function formatBytes(bytes) {
     if (!Number.isFinite(Number(bytes))) return '—';
     let value = Number(bytes);
@@ -223,6 +233,7 @@
     const hb = $('handbrakeBadge');
     hb.textContent = `HandBrakeCLI ${state.handbrakeVersion || '—'}${state.handbrakeAvailable ? '' : ' · sin binario'}`;
     const active = state.queue.find((j) => j.id === state.activeId);
+    const pendingCount = state.counts.pending;
     const stateBadge = $('queueStateBadge');
     const stateText = $('queueStateText');
     const stateDot = $('queueStateDot');
@@ -237,6 +248,11 @@
       stateDot.hidden = false;
       const fps = fpsSummary(pr);
       stateBadge.title = `${active.output}${fps ? ` · ${fps}` : ''}`;
+    } else if (state.queuePaused) {
+      stateBadge.classList.add('paused');
+      stateText.textContent = 'Cola en pausa';
+      stateDot.hidden = false;
+      stateBadge.title = 'Cola en pausa';
     } else if (state.queueRunning) {
       stateBadge.classList.add('running');
       stateText.textContent = 'Cola iniciando…';
@@ -247,18 +263,33 @@
       stateBadge.title = 'Cola detenida';
     }
 
-    const btnStart = $('btnStartQueue');
-    const btnPause = $('btnPauseQueue');
-    const pendingCount = state.counts.pending;
-    if (state.queueRunning) {
-      btnStart.hidden = true;
-      btnPause.hidden = false;
+    const storageBadge = $('storageBadge');
+    const free = state.storage && state.storage.free;
+    const total = state.storage && state.storage.total;
+    if (Number.isFinite(Number(free)) && Number(free) > 0) {
+      storageBadge.textContent = `${formatSpace(free)} libres`;
+      storageBadge.title = `${formatSpace(free)} libres de ${formatSpace(total)} en ${state.storageLabel || (config && config.destLabel) || 'destino'}`;
     } else {
-      btnStart.hidden = false;
-      btnPause.hidden = true;
-      btnStart.disabled = pendingCount === 0 && !state.activeId;
-      btnStart.textContent = state.activeId ? 'Reanudar cola' : 'Iniciar cola';
+      storageBadge.textContent = '— libres';
+      storageBadge.title = 'Espacio libre no disponible';
     }
+
+    const btnToggle = $('btnToggleQueue');
+    const btnStop = $('btnStopQueue');
+    if (state.queueRunning) {
+      btnToggle.textContent = 'Pausar cola';
+      btnToggle.className = 'btn btn-warn';
+      btnToggle.disabled = false;
+    } else if (state.queuePaused) {
+      btnToggle.textContent = 'Reanudar cola';
+      btnToggle.className = 'btn btn-success';
+      btnToggle.disabled = false;
+    } else {
+      btnToggle.textContent = 'Iniciar cola';
+      btnToggle.className = 'btn btn-success';
+      btnToggle.disabled = pendingCount === 0;
+    }
+    btnStop.disabled = !(state.queueRunning || state.queuePaused || Boolean(active));
 
     const qSub = $('queueSubtitle');
     if (active) {
@@ -276,7 +307,6 @@
   function renderFooter() {
     if (!config) return;
     $('appVersion').textContent = `v${config.app.version}`;
-    $('appVersionBadge').textContent = `v${config.app.version}`;
     $('settingsAppVersion').textContent = `${config.app.name} v${config.app.version}`;
     $('footerHandbrake').textContent = `HandBrakeCLI ${config.app.handbrakeVersion}`;
     $('sourcePrefixLabel').textContent = config.sourceLabel;
@@ -309,12 +339,6 @@
       actions += `<button class="icon-btn" data-action="move-up" data-id="${esc(job.id)}" title="Subir" ${pIndex <= 0 ? 'disabled' : ''}>↑</button>`;
       actions += `<button class="icon-btn" data-action="move-down" data-id="${esc(job.id)}" title="Bajar" ${pIndex < 0 || pIndex >= pendingList.length - 1 ? 'disabled' : ''}>↓</button>`;
       actions += `<button class="icon-btn" data-action="remove" data-id="${esc(job.id)}" title="Quitar de la cola">✕</button>`;
-    } else if (job.status === 'running') {
-      actions += `<button class="icon-btn" data-action="pause" data-id="${esc(job.id)}" title="Pausar">⏸</button>`;
-      actions += `<button class="icon-btn" data-action="cancel" data-id="${esc(job.id)}" title="Cancelar">✕</button>`;
-    } else if (job.status === 'paused') {
-      actions += `<button class="icon-btn" data-action="resume" data-id="${esc(job.id)}" title="Reanudar">▶</button>`;
-      actions += `<button class="icon-btn" data-action="cancel" data-id="${esc(job.id)}" title="Cancelar">✕</button>`;
     }
     const showProgress = ['running', 'paused', 'completed', 'failed'].includes(job.status);
     return `
@@ -655,12 +679,10 @@
     if (isPending) {
       actions += `<button class="btn btn-small" data-action="edit" data-id="${esc(job.id)}">Editar</button>`;
       actions += `<button class="btn btn-small btn-danger" data-action="remove" data-id="${esc(job.id)}">Quitar de la cola</button>`;
-    } else if (status === 'running') {
-      actions += `<button class="btn btn-small btn-warn" data-action="pause" data-id="${esc(job.id)}">Pausar</button>`;
-      actions += `<button class="btn btn-small btn-danger" data-action="cancel" data-id="${esc(job.id)}">Cancelar</button>`;
-    } else if (status === 'paused') {
-      actions += `<button class="btn btn-small btn-success" data-action="resume" data-id="${esc(job.id)}">Reanudar</button>`;
-      actions += `<button class="btn btn-small btn-danger" data-action="cancel" data-id="${esc(job.id)}">Cancelar</button>`;
+    } else if (isActive) {
+      const queueRunning = Boolean(state && state.queueRunning);
+      actions += `<button class="btn btn-small ${queueRunning ? 'btn-warn' : 'btn-success'}" data-action="toggle-queue">${queueRunning ? 'Pausar cola' : 'Reanudar cola'}</button>`;
+      actions += `<button class="btn btn-small btn-danger" data-action="stop-queue">Detener cola</button>`;
     }
     if (location === 'history') {
       actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
@@ -897,6 +919,38 @@
   }
 
   // ------------------------------------------------------------- acciones
+  async function toggleQueue() {
+    if (!state) return;
+    const wasRunning = state.queueRunning;
+    try {
+      await api(wasRunning ? '/api/queue/pause' : '/api/queue/start', { method: 'POST' });
+      await refreshState();
+      toast(wasRunning ? 'Cola pausada' : 'Cola reanudada');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  async function requestStopQueue() {
+    if (!state) return;
+    const ok = await uiConfirm({
+      title: 'Detener cola',
+      message: state.activeId
+        ? '¿Detener la cola? Se abortará la codificación en curso y se marcará como fallida. Los trabajos pendientes permanecerán en la cola.'
+        : '¿Detener la cola?',
+      confirmLabel: 'Detener cola',
+      cancelLabel: 'Cancelar',
+    });
+    if (!ok) return;
+    try {
+      await api('/api/queue/stop', { method: 'POST' });
+      await refreshState();
+      toast('Cola detenida');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
   async function doAction(action, id) {
     try {
       if (action === 'back') {
@@ -921,19 +975,12 @@
         toast('Trabajo quitado de la cola');
         return;
       }
-      if (action === 'pause' || action === 'resume' || action === 'cancel') {
-        if (action === 'cancel') {
-          const ok = await uiConfirm({
-            title: 'Cancelar codificación',
-            message: '¿Cancelar el trabajo en curso? La codificación se detendrá y se eliminará el archivo parcial.',
-            confirmLabel: 'Cancelar trabajo',
-            cancelLabel: 'Seguir codificando',
-          });
-          if (!ok) return;
-        }
-        await api(`/api/jobs/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
-        await refreshState();
-        toast(action === 'pause' ? 'Trabajo pausado' : action === 'resume' ? 'Trabajo reanudado' : 'Cancelación solicitada');
+      if (action === 'toggle-queue') {
+        await toggleQueue();
+        return;
+      }
+      if (action === 'stop-queue') {
+        await requestStopQueue();
         return;
       }
       if (action === 'move-up' || action === 'move-down') {
@@ -1496,20 +1543,8 @@
   // ------------------------------------------------------------------ eventos
   function bindEvents() {
     $('btnNewJob').addEventListener('click', () => openJobModal('create'));
-    $('btnStartQueue').addEventListener('click', async () => {
-      try {
-        await api('/api/queue/start', { method: 'POST' });
-        await refreshState();
-        toast('Cola iniciada');
-      } catch (err) { toast(err.message, 'error'); }
-    });
-    $('btnPauseQueue').addEventListener('click', async () => {
-      try {
-        await api('/api/queue/pause', { method: 'POST' });
-        await refreshState();
-        toast('Cola pausada: no se iniciarán nuevos trabajos');
-      } catch (err) { toast(err.message, 'error'); }
-    });
+    $('btnToggleQueue').addEventListener('click', toggleQueue);
+    $('btnStopQueue').addEventListener('click', requestStopQueue);
     $('navQueue').addEventListener('click', () => switchView('queue'));
     $('navHistory').addEventListener('click', () => switchView('history'));
     $('navSettings').addEventListener('click', () => switchView('settings'));

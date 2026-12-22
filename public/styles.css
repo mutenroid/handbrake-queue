@@ -124,6 +124,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-soft); p
   border: 1px solid transparent; white-space: nowrap;
 }
 .badge-app { background: var(--bg-soft); color: var(--text-soft); }
+.badge-storage { background: var(--teal-soft); color: var(--teal); }
 .badge-hb { background: var(--violet-soft); color: var(--violet); }
 .badge-state { background: var(--bg-soft); color: var(--text-soft); }
 .badge-state.running { background: var(--green-soft); color: var(--green); }

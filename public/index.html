@@ -35,7 +35,7 @@
         </button>
       </nav>
       <div class="top-status">
-        <span class="badge badge-app" id="appVersionBadge" title="Versión de la aplicación">v—</span>
+        <span class="badge badge-app badge-storage" id="storageBadge" title="Espacio libre en destino">— libres</span>
         <span class="badge badge-hb" id="handbrakeBadge" title="Versión de HandBrakeCLI">HandBrakeCLI —</span>
         <span class="badge badge-state" id="queueStateBadge" title="Estado de la cola"><span class="activity-dot" id="queueStateDot" aria-hidden="true" hidden></span><span id="queueStateText">Cola detenida</span></span>
       </div>
@@ -55,8 +55,8 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               Nuevo trabajo
             </button>
-            <button class="btn btn-success" id="btnStartQueue">Iniciar cola</button>
-            <button class="btn btn-warn" id="btnPauseQueue" hidden>Pausar cola</button>
+            <button class="btn btn-success" id="btnToggleQueue">Iniciar cola</button>
+            <button class="btn btn-danger" id="btnStopQueue">Detener cola</button>
           </div>
         </div>
 

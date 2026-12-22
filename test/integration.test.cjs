@@ -252,9 +252,12 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     await sleep(250);
     r = await api(base, '/api/state');
     assert.equal(r.data.queueRunning, false);
+    assert.equal(r.data.queuePaused, false);
     assert.equal(r.data.activeId, null);
     assert.equal(r.data.queue.length, 3);
     assert.equal(r.data.counts.pending, 3);
+    assert.ok(Number.isFinite(r.data.storage.free) && r.data.storage.free > 0, 'espacio libre informado');
+    assert.ok(r.data.storage.total >= r.data.storage.free, 'total de almacenamiento');
 
     // metadatos escaneados por fake scanner
     await waitFor(async () => {
@@ -291,10 +294,11 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.equal(r.status, 200);
   });
 
-  await t.test('inicio manual, pausa/reanudación, edición y reordenación en curso', async () => {
+  await t.test('inicio manual, pausa/reanudación de cola, edición y reordenación en curso', async () => {
     let r = await api(base, '/api/queue/start', { method: 'POST' });
     assert.equal(r.status, 200);
     assert.equal(r.data.queueRunning, true);
+    assert.equal(r.data.queuePaused, false);
     await waitFor(async () => {
       const s = await api(base, '/api/state');
       return s.data.activeId === jobA.id && s.data.queue.find((j) => j.id === jobA.id).status === 'running';
@@ -304,17 +308,28 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
       return job.progress && job.progress.percent > 0;
     }, 'progreso A');
 
-    // pausar trabajo activo
-    r = await api(base, `/api/jobs/${jobA.id}/pause`, { method: 'POST' });
+    // no se puede eliminar un trabajo en curso
+    r = await api(base, `/api/jobs/${jobA.id}`, { method: 'DELETE' });
+    assert.equal(r.status, 409);
+
+    // pausar cola pausa el trabajo activo y cambia a estado pausado
+    r = await api(base, '/api/queue/pause', { method: 'POST' });
     assert.equal(r.status, 200, JSON.stringify(r.data));
-    assert.equal(r.data.job.status, 'paused');
-    const pausedAt = (await api(base, `/api/jobs/${jobA.id}`)).data.job.stats.pausedAt;
-    assert.ok(pausedAt > 0);
+    assert.equal(r.data.queueRunning, false);
+    assert.equal(r.data.queuePaused, true);
+    const pausedJob = r.data.queue.find((j) => j.id === jobA.id);
+    assert.equal(pausedJob.status, 'paused');
+    assert.ok(pausedJob.stats.pausedAt > 0);
     await sleep(350);
-    r = await api(base, `/api/jobs/${jobA.id}/resume`, { method: 'POST' });
-    assert.equal(r.status, 200);
-    assert.equal(r.data.job.status, 'running');
-    assert.ok(r.data.job.stats.pausedMs >= 250, `pausedMs=${r.data.job.stats.pausedMs}`);
+
+    // reanudar cola reanuda el trabajo activo
+    r = await api(base, '/api/queue/start', { method: 'POST' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.queueRunning, true);
+    assert.equal(r.data.queuePaused, false);
+    const resumed = r.data.queue.find((j) => j.id === jobA.id);
+    assert.equal(resumed.status, 'running');
+    assert.ok(resumed.stats.pausedMs >= 250, `pausedMs=${resumed.stats.pausedMs}`);
 
     // editar B pendiente mientras A codifica
     r = await api(base, `/api/jobs/${jobB.id}`, { method: 'PATCH', body: { output: 'B.edit.mkv', crf: 23, denoise: 'off' } });
@@ -336,37 +351,52 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.deepEqual(pending, [jobC.id, jobB.id]);
   });
 
-  await t.test('cancelar activo continúa con el siguiente; pausar cola evita arrancar', async () => {
-    let r = await api(base, `/api/jobs/${jobA.id}/cancel`, { method: 'POST' });
-    assert.equal(r.status, 200);
+  await t.test('detener cola: falla el activo en marcha y en pausa, conserva pendientes', async () => {
+    // Detener con A en marcha -> A failed y pendientes intactos
+    let r = await api(base, '/api/queue/stop', { method: 'POST' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.queueRunning, false);
+    assert.equal(r.data.queuePaused, false);
     await waitFor(async () => {
       const h = await api(base, '/api/history');
-      return h.data.jobs.some((j) => j.id === jobA.id && j.status === 'cancelled');
-    }, 'A cancelado en historial');
-    const tmpA = path.join(dst, `.${jobA.output}.${jobA.id}.part.mkv`);
-    assert.equal(fs.existsSync(tmpA), false, 'el parcial de A debe limpiarse');
-    // C debe arrancar automáticamente porque la cola sigue en marcha
+      return h.data.jobs.some((j) => j.id === jobA.id && j.status === 'failed');
+    }, 'A fallido al detener cola');
+    const histA = (await api(base, '/api/history')).data.jobs.find((j) => j.id === jobA.id);
+    assert.match(histA.error, /detener la cola/i);
+    assert.equal(fs.existsSync(path.join(dst, `.${jobA.output}.${jobA.id}.part.mkv`)), false, 'parcial de A eliminado');
+    let st = (await api(base, '/api/state')).data;
+    assert.equal(st.activeId, null);
+    assert.equal(st.queueRunning, false);
+    assert.equal(st.queuePaused, false);
+    assert.deepEqual(st.queue.filter((j) => j.status === 'pending').map((j) => j.id), [jobC.id, jobB.id]);
+
+    // Iniciar -> C en marcha; pausar cola -> C paused; detener -> C failed y B sigue pendiente
+    r = await api(base, '/api/queue/start', { method: 'POST' });
+    assert.equal(r.status, 200);
     await waitFor(async () => {
       const s = await api(base, '/api/state');
       return s.data.activeId === jobC.id && s.data.queue.find((j) => j.id === jobC.id).status === 'running';
-    }, 'C en curso tras cancelar A');
-
-    // pausar cola (no el trabajo): C sigue, pero al cancelarlo no arranca B
+    }, 'C en marcha');
     r = await api(base, '/api/queue/pause', { method: 'POST' });
     assert.equal(r.status, 200);
-    assert.equal(r.data.queueRunning, false);
-    r = await api(base, `/api/jobs/${jobC.id}/cancel`, { method: 'POST' });
+    assert.equal(r.data.queuePaused, true);
+    assert.equal(r.data.queue.find((j) => j.id === jobC.id).status, 'paused');
+    // eliminar un trabajo en pausa no está permitido
+    r = await api(base, `/api/jobs/${jobC.id}`, { method: 'DELETE' });
+    assert.equal(r.status, 409);
+    r = await api(base, '/api/queue/stop', { method: 'POST' });
     assert.equal(r.status, 200);
     await waitFor(async () => {
       const h = await api(base, '/api/history');
-      return h.data.jobs.some((j) => j.id === jobC.id && j.status === 'cancelled');
-    }, 'C cancelado');
-    await sleep(350);
-    r = await api(base, '/api/state');
-    assert.equal(r.data.activeId, null, 'B no debe arrancar con la cola pausada');
-    assert.equal(r.data.queueRunning, false);
-    const stillB = r.data.queue.find((j) => j.id === jobB.id);
-    assert.equal(stillB.status, 'pending');
+      return h.data.jobs.some((j) => j.id === jobC.id && j.status === 'failed');
+    }, 'C fallido al detener cola en pausa');
+    assert.equal(fs.existsSync(path.join(dst, `.${jobC.output}.${jobC.id}.part.mkv`)), false, 'parcial de C eliminado');
+    await sleep(200);
+    st = (await api(base, '/api/state')).data;
+    assert.equal(st.activeId, null);
+    assert.equal(st.queueRunning, false);
+    assert.equal(st.queuePaused, false);
+    assert.deepEqual(st.queue.map((j) => j.id), [jobB.id]);
   });
 
   await t.test('completar B, estadísticas, log, historial, duplicar y eliminar', async () => {
