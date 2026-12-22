@@ -2,6 +2,7 @@ services:
   web:
     image: node:26-trixie-slim
     mem_limit: 14g
+    cpus: 20
     user: "568:568"
     working_dir: /app
     command: ["node", "server.cjs"]

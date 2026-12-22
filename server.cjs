@@ -1285,6 +1285,18 @@ async function listSourceDir(relPath, { sort = 'mtime', order = 'desc' } = {}) {
   };
 }
 
+function readCpuLimit() {
+  try {
+    const raw = fs.readFileSync('/sys/fs/cgroup/cpu.max', 'utf8').trim();
+    const [quotaRaw, periodRaw] = raw.split(/\s+/);
+    if (quotaRaw === 'max') return 'sin límite';
+    const quota = Number(quotaRaw);
+    const period = Number(periodRaw) || 100000;
+    if (Number.isFinite(quota) && quota > 0) return Math.round((quota / period) * 100) / 100;
+  } catch { /* ignore */ }
+  return null;
+}
+
 // -------------------------------------------------------------------- API
 async function handleApi(req, res, url) {
   const p = url.pathname;
@@ -1296,6 +1308,7 @@ async function handleApi(req, res, url) {
       version: VERSION,
       handbrakeVersion: HANDBRAKE_VERSION,
       handbrakeAvailable: fs.existsSync(HB_CLI),
+      cpuLimit: readCpuLimit(),
       uptime: Math.round((Date.now() - startedAt) / 1000),
       preset: PRESET.name,
       queueRunning: state.queueRunning,
