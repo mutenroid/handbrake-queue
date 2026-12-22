@@ -195,11 +195,10 @@ async function setCrf(page, value) {
   await page.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
   await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.click('#queueDetail [data-tab="statistics"]');
-  // Pulsar el trabajo en codificación desde otra pestaña abre Summary por defecto
+  // Pulsar el trabajo en codificación abre Statistics por defecto
   await page.locator('#queueList .job-row:not(.active-job)').click();
   await page.locator('#queueList .job-row.active-job').click();
-  await page.waitForFunction(() => document.querySelector('#queueDetail .tab-btn.active')?.textContent === 'Summary');
-  await page.click('#queueDetail [data-tab="statistics"]');
+  await page.waitForFunction(() => document.querySelector('#queueDetail .tab-btn.active')?.textContent === 'Statistics');
   await page.waitForFunction(() => /Start Time/.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(OUT, '05-cola-statistics.png') });

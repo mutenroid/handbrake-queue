@@ -829,7 +829,7 @@
       queueSelectedId = state.activeId || state.queue[0].id;
     }
     if (queueSelectedId !== previousQueueSelected) {
-      detailTab = 'summary';
+      detailTab = defaultTabForJob(selectedQueueJob());
       queueDetailSig = '';
       logState = { jobId: null, text: '', fetchedAt: 0 };
     }
@@ -1088,9 +1088,14 @@
     }
   }
 
+  function defaultTabForJob(job) {
+    return job && (job.status === 'running' || job.status === 'paused') ? 'statistics' : 'summary';
+  }
+
   function selectQueueJob(id) {
     queueSelectedId = id;
-    detailTab = 'summary';
+    const job = state && state.queue.find((j) => j.id === id);
+    detailTab = defaultTabForJob(job);
     queueDetailSig = '';
     logState = { jobId: null, text: '', fetchedAt: 0 };
     document.body.classList.add('mobile-detail');
@@ -1654,19 +1659,21 @@
     });
     $('historySearch').addEventListener('input', (ev) => {
       historyFilter.q = ev.target.value;
-      renderHistoryList();
       if (historySelectedId && !visibleHistory().some((j) => j.id === historySelectedId)) {
-        historySelectedId = visibleHistory()[0] ? visibleHistory()[0].id : null;
-        renderHistoryDetail();
+        historySelectedId = null;
+        document.body.classList.remove('mobile-detail');
       }
+      renderHistoryList();
+      renderHistoryDetail();
     });
     $('historyStatusFilter').addEventListener('change', (ev) => {
       historyFilter.status = ev.target.value;
-      renderHistoryList();
       if (historySelectedId && !visibleHistory().some((j) => j.id === historySelectedId)) {
-        historySelectedId = visibleHistory()[0] ? visibleHistory()[0].id : null;
-        renderHistoryDetail();
+        historySelectedId = null;
+        document.body.classList.remove('mobile-detail');
       }
+      renderHistoryList();
+      renderHistoryDetail();
     });
 
     // modal
