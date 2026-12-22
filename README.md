@@ -54,8 +54,8 @@ subtítulos**, conservando siempre los capítulos del original.
   dimensiones, vídeo, audio, subtítulos, opciones avanzadas, tiempos, tamaño,
   progreso, FPS, ETA y log en vivo).
 - **Espacio libre** del destino en la cabecera (donde antes estaba la versión de la app; la versión sigue en el pie y en Ajustes).
-- **Pausar/Reanudar cola** (un solo botón en la cabecera y en el detalle del trabajo activo): pausa/reanuda el trabajo en curso y toda la cola.
-- **Detener cola** (botón rojo con confirmación, también en el detalle): aborta el trabajo activo esté codificando o en pausa, lo marca como fallido y conserva los pendientes.
+- **Iniciar / Pausar / Reanudar** (un solo botón en la cabecera y en el detalle del trabajo activo): pausa/reanuda el trabajo en curso y toda la cola.
+- **Detener** (botón rojo con confirmación, también en el detalle): aborta el trabajo activo esté codificando o en pausa, lo marca como **cancelado** y conserva los pendientes. El estado **fallido** queda reservado para errores técnicos (OOM, disco lleno, salida inválida, etc.).
 - **Eliminar trabajo** solo aparece en trabajos pendientes o del historial (nunca en curso o en pausa).
 - **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
 - **Progreso con FPS**: la cola y la cabecera del detalle muestran porcentaje, FPS actuales, media y ETA.
@@ -63,7 +63,7 @@ subtítulos**, conservando siempre los capítulos del original.
 - **Sin desbordamientos horizontales** con nombres de archivo largos en móvil.
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.9.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.9.1` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)

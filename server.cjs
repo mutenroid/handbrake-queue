@@ -996,7 +996,7 @@ async function finishJob(current, code, signal, spawnError) {
   const finalAbs = (() => { try { return resolveInside(DEST_DIR, job.output).abs; } catch { return null; } })();
 
   if (current.stopRequested) {
-    finalStatus = 'failed';
+    finalStatus = 'cancelled';
     errorMessage = 'Detenido por el usuario al detener la cola';
   } else if (current.cancelRequested) {
     finalStatus = 'cancelled';

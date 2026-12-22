@@ -277,15 +277,15 @@
     const btnToggle = $('btnToggleQueue');
     const btnStop = $('btnStopQueue');
     if (state.queueRunning) {
-      btnToggle.textContent = 'Pausar cola';
+      btnToggle.textContent = 'Pausar';
       btnToggle.className = 'btn btn-warn';
       btnToggle.disabled = false;
     } else if (state.queuePaused) {
-      btnToggle.textContent = 'Reanudar cola';
+      btnToggle.textContent = 'Reanudar';
       btnToggle.className = 'btn btn-success';
       btnToggle.disabled = false;
     } else {
-      btnToggle.textContent = 'Iniciar cola';
+      btnToggle.textContent = 'Iniciar';
       btnToggle.className = 'btn btn-success';
       btnToggle.disabled = pendingCount === 0;
     }
@@ -298,7 +298,7 @@
       const fps = fpsSummary(pr);
       qSub.textContent = `${active.output} · ${statusLabel(active.status)} · ${pct}${fps ? ` · ${fps}` : ''}${pendingCount ? ` · ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}` : ''}`;
     } else if (pendingCount > 0) {
-      qSub.textContent = `${pendingCount} trabajo${pendingCount === 1 ? '' : 's'} pendiente${pendingCount === 1 ? '' : 's'} · la cola no arranca hasta pulsar «Iniciar cola»`;
+      qSub.textContent = `${pendingCount} trabajo${pendingCount === 1 ? '' : 's'} pendiente${pendingCount === 1 ? '' : 's'} · la cola no arranca hasta pulsar «Iniciar»`;
     } else {
       qSub.textContent = 'Sin trabajos en cola';
     }
@@ -681,8 +681,8 @@
       actions += `<button class="btn btn-small btn-danger" data-action="remove" data-id="${esc(job.id)}">Quitar de la cola</button>`;
     } else if (isActive) {
       const queueRunning = Boolean(state && state.queueRunning);
-      actions += `<button class="btn btn-small ${queueRunning ? 'btn-warn' : 'btn-success'}" data-action="toggle-queue">${queueRunning ? 'Pausar cola' : 'Reanudar cola'}</button>`;
-      actions += `<button class="btn btn-small btn-danger" data-action="stop-queue">Detener cola</button>`;
+      actions += `<button class="btn btn-small ${queueRunning ? 'btn-warn' : 'btn-success'}" data-action="toggle-queue">${queueRunning ? 'Pausar' : 'Reanudar'}</button>`;
+      actions += `<button class="btn btn-small btn-danger" data-action="stop-queue">Detener</button>`;
     }
     if (location === 'history') {
       actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
@@ -938,7 +938,7 @@
       message: state.activeId
         ? '¿Detener la cola? Se abortará la codificación en curso y se marcará como fallida. Los trabajos pendientes permanecerán en la cola.'
         : '¿Detener la cola?',
-      confirmLabel: 'Detener cola',
+      confirmLabel: 'Detener',
       cancelLabel: 'Cancelar',
     });
     if (!ok) return;

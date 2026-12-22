@@ -351,7 +351,7 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.deepEqual(pending, [jobC.id, jobB.id]);
   });
 
-  await t.test('detener cola: falla el activo en marcha y en pausa, conserva pendientes', async () => {
+  await t.test('detener cola: cancela el activo en marcha y en pausa, conserva pendientes', async () => {
     // Detener con A en marcha -> A failed y pendientes intactos
     let r = await api(base, '/api/queue/stop', { method: 'POST' });
     assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -359,8 +359,8 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.equal(r.data.queuePaused, false);
     await waitFor(async () => {
       const h = await api(base, '/api/history');
-      return h.data.jobs.some((j) => j.id === jobA.id && j.status === 'failed');
-    }, 'A fallido al detener cola');
+      return h.data.jobs.some((j) => j.id === jobA.id && j.status === 'cancelled');
+    }, 'A cancelado al detener cola');
     const histA = (await api(base, '/api/history')).data.jobs.find((j) => j.id === jobA.id);
     assert.match(histA.error, /detener la cola/i);
     assert.equal(fs.existsSync(path.join(dst, `.${jobA.output}.${jobA.id}.part.mkv`)), false, 'parcial de A eliminado');
@@ -388,8 +388,8 @@ test('flujo completo de cola, pausa, cancelación, historial y persistencia', as
     assert.equal(r.status, 200);
     await waitFor(async () => {
       const h = await api(base, '/api/history');
-      return h.data.jobs.some((j) => j.id === jobC.id && j.status === 'failed');
-    }, 'C fallido al detener cola en pausa');
+      return h.data.jobs.some((j) => j.id === jobC.id && j.status === 'cancelled');
+    }, 'C cancelado al detener cola en pausa');
     assert.equal(fs.existsSync(path.join(dst, `.${jobC.output}.${jobC.id}.part.mkv`)), false, 'parcial de C eliminado');
     await sleep(200);
     st = (await api(base, '/api/state')).data;
