@@ -39,7 +39,7 @@ async function setCrf(page, value) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.7\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.8\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -172,6 +172,9 @@ async function setCrf(page, value) {
   await page.click('#btnStartQueue');
   await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 6000 });
   await page.waitForFunction(() => /fps/.test(document.querySelector('#queueList .progress-line')?.innerText || '') && /media/.test(document.querySelector('#queueList .progress-line')?.innerText || ''), null, { timeout: 6000 });
+  await page.waitForFunction(() => /Codificando/.test(document.querySelector('#queueStateText')?.textContent || '') && !document.querySelector('#queueStateDot')?.hidden);
+  const dotAnim = await page.locator('#queueStateDot').evaluate((el) => getComputedStyle(el).animationName);
+  assert(dotAnim && dotAnim !== 'none', `punto animado en codificación: ${dotAnim}`);
   const progressLine = await page.locator('#queueList .progress-line').first().innerText();
   assert(/fps/.test(progressLine) && /media/.test(progressLine), `progreso debe mostrar fps actual y media: ${progressLine}`);
   assert(/fps/.test(await page.locator('#queueDetail .detail-sub').innerText()), 'cabecera del detalle debe mostrar fps');
@@ -196,6 +199,7 @@ async function setCrf(page, value) {
   // Pausar trabajo y reanudar
   await page.click('#queueDetail [data-action="pause"]');
   await page.waitForFunction(() => /pausado/i.test(document.querySelector('#queueDetail')?.innerText || ''));
+  await page.waitForFunction(() => /En pausa/.test(document.querySelector('#queueStateText')?.textContent || ''));
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, '06-cola-pausado.png') });
   await page.click('#queueDetail [data-action="resume"]');
@@ -208,6 +212,7 @@ async function setCrf(page, value) {
 
   // Esperar a que terminen los dos trabajos (el segundo es más corto: fake 5s cada uno)
   await page.waitForFunction(() => document.querySelectorAll('#queueList .job-row').length === 0, null, { timeout: 15000 });
+  assert((await page.locator('#queueStateDot').isHidden()), 'indicador oculto al terminar la cola');
   await page.click('#navHistory');
   await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length >= 2, null, { timeout: 5000 });
   await page.screenshot({ path: path.join(OUT, '08-historial.png') });
@@ -249,7 +254,10 @@ async function setCrf(page, value) {
   const noOverflowDetail = await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   assert(noOverflowDetail, 'el detalle móvil no debe desbordar horizontalmente');
   const mfoot = await mobile.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(mfoot), 'footer móvil');
+  assert(/HandBrake Queue/.test(mfoot) && /v0\.8\.0/.test(mfoot), `footer móvil con versión: ${mfoot}`);
+  assert(/HandBrakeCLI 1\.12\.0/.test(mfoot), 'footer móvil con versión HandBrakeCLI');
+  const appBadge = await mobile.locator('#appVersionBadge').innerText();
+  assert(appBadge === 'v0.8.0', `badge de versión en cabecera: ${appBadge}`);
   await mobile.screenshot({ path: path.join(OUT, '11-movil-detalle.png') });
   await mobile.click('#queueDetail [data-action="back"]');
   await mobile.waitForFunction(() => !document.body.classList.contains('mobile-detail'));

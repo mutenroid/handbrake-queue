@@ -35,8 +35,9 @@
         </button>
       </nav>
       <div class="top-status">
+        <span class="badge badge-app" id="appVersionBadge" title="Versión de la aplicación">v—</span>
         <span class="badge badge-hb" id="handbrakeBadge" title="Versión de HandBrakeCLI">HandBrakeCLI —</span>
-        <span class="badge badge-state" id="queueStateBadge">Cola detenida</span>
+        <span class="badge badge-state" id="queueStateBadge" title="Estado de la cola"><span class="activity-dot" id="queueStateDot" aria-hidden="true" hidden></span><span id="queueStateText">Cola detenida</span></span>
       </div>
     </header>
 
@@ -146,6 +147,10 @@
           <div class="pane settings-card">
             <div class="pane-head">HandBrake y preset</div>
             <div class="settings-body">
+              <div class="summary-row">
+                <div class="summary-key">Aplicación</div>
+                <div class="summary-val" id="settingsAppVersion">—</div>
+              </div>
               <div class="summary-row">
                 <div class="summary-key">HandBrakeCLI</div>
                 <div class="summary-val" id="settingsHbVersion">—</div>

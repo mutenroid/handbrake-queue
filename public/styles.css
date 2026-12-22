@@ -72,7 +72,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-soft); p
 [hidden] { display: none !important; }
 
 .app {
-  min-height: 100vh;
+  min-height: 100dvh;
   width: 100%;
   min-width: 0;
   display: flex;
@@ -123,10 +123,19 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-soft); p
   font-size: 11px; font-weight: 650; padding: 3px 8px; border-radius: 99px;
   border: 1px solid transparent; white-space: nowrap;
 }
+.badge-app { background: var(--bg-soft); color: var(--text-soft); }
 .badge-hb { background: var(--violet-soft); color: var(--violet); }
 .badge-state { background: var(--bg-soft); color: var(--text-soft); }
 .badge-state.running { background: var(--green-soft); color: var(--green); }
 .badge-state.paused { background: var(--amber-soft); color: var(--amber); }
+.activity-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.badge-state.running .activity-dot { animation: activity-pulse 1.6s ease-out infinite; }
+.badge-state.paused .activity-dot { background: var(--amber); }
+@keyframes activity-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent); transform: scale(.92); opacity: .85; }
+  70% { box-shadow: 0 0 0 6px transparent; transform: scale(1); opacity: 1; }
+  100% { box-shadow: 0 0 0 0 transparent; transform: scale(.92); opacity: .85; }
+}
 
 /* ------------------------------------------------ estructura */
 .main { flex: 1; padding: 16px 20px 20px; max-width: 1500px; width: 100%; min-width: 0; margin: 0 auto; }
@@ -395,6 +404,9 @@ input[type="range"] { accent-color: var(--accent); }
 
 /* ------------------------------------------------ pie */
 .foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 18;
   display: flex;
   justify-content: flex-start;
   align-items: center;
@@ -460,8 +472,8 @@ input[type="range"] { accent-color: var(--accent); }
   .modal-backdrop { padding: 10px; }
   .modal { border-radius: 12px; }
   .summary-row { grid-template-columns: 82px minmax(0, 1fr); gap: 8px; }
-  .foot { padding: 8px 12px; }
-  .foot-hb { display: none; }
+  .foot { padding: 7px 12px; gap: 6px 8px; font-size: 10.5px; }
+  .foot-hb { display: inline; margin-left: auto; font-size: 10.5px; }
   .toast-wrap { left: 10px; right: 10px; bottom: 42px; align-items: stretch; }
   .toast { max-width: none; }
 }

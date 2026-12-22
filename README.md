@@ -53,12 +53,13 @@ subtítulos**, conservando siempre los capítulos del original.
   mismos datos que muestra HandBrake (preset, origen, título, destino,
   dimensiones, vídeo, audio, subtítulos, opciones avanzadas, tiempos, tamaño,
   progreso, FPS, ETA y log en vivo).
+- **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
 - **Progreso con FPS**: la cola y la cabecera del detalle muestran porcentaje, FPS actuales, media y ETA.
 - **Confirmación de cancelación**: tanto la X de la fila como el botón Cancelar del detalle abren un diálogo de confirmación.
 - **Sin desbordamientos horizontales** con nombres de archivo largos en móvil.
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.7.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.8.0` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)

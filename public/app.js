@@ -222,16 +222,29 @@
     $('historyCount').textContent = String(state.counts.history);
     const hb = $('handbrakeBadge');
     hb.textContent = `HandBrakeCLI ${state.handbrakeVersion || '—'}${state.handbrakeAvailable ? '' : ' · sin binario'}`;
+    const active = state.queue.find((j) => j.id === state.activeId);
     const stateBadge = $('queueStateBadge');
+    const stateText = $('queueStateText');
+    const stateDot = $('queueStateDot');
     stateBadge.classList.remove('running', 'paused');
-    if (state.queueRunning) {
-      stateBadge.textContent = state.activeId ? 'Cola en marcha' : 'Cola iniciando…';
+    stateDot.hidden = true;
+    if (active) {
+      const pr = active.progress || {};
+      const pct = Number.isFinite(Number(pr.percent)) ? ` · ${Number(pr.percent).toFixed(1)} %` : '';
+      const paused = active.status === 'paused';
+      stateBadge.classList.add(paused ? 'paused' : 'running');
+      stateText.textContent = `${paused ? 'En pausa' : 'Codificando'}${pct}`;
+      stateDot.hidden = false;
+      const fps = fpsSummary(pr);
+      stateBadge.title = `${active.output}${fps ? ` · ${fps}` : ''}`;
+    } else if (state.queueRunning) {
       stateBadge.classList.add('running');
-    } else if (state.activeId) {
-      stateBadge.textContent = 'Cola detenida · trabajo en curso';
-      stateBadge.classList.add('paused');
+      stateText.textContent = 'Cola iniciando…';
+      stateDot.hidden = false;
+      stateBadge.title = 'La cola está en marcha';
     } else {
-      stateBadge.textContent = 'Cola detenida';
+      stateText.textContent = 'Cola detenida';
+      stateBadge.title = 'Cola detenida';
     }
 
     const btnStart = $('btnStartQueue');
@@ -247,7 +260,6 @@
       btnStart.textContent = state.activeId ? 'Reanudar cola' : 'Iniciar cola';
     }
 
-    const active = state.queue.find((j) => j.id === state.activeId);
     const qSub = $('queueSubtitle');
     if (active) {
       const pr = active.progress || {};
@@ -264,6 +276,8 @@
   function renderFooter() {
     if (!config) return;
     $('appVersion').textContent = `v${config.app.version}`;
+    $('appVersionBadge').textContent = `v${config.app.version}`;
+    $('settingsAppVersion').textContent = `${config.app.name} v${config.app.version}`;
     $('footerHandbrake').textContent = `HandBrakeCLI ${config.app.handbrakeVersion}`;
     $('sourcePrefixLabel').textContent = config.sourceLabel;
     $('destPrefixLabel').textContent = `${config.destLabel.replace(/\/+$/, '')}/`;
