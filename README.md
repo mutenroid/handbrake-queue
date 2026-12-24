@@ -61,6 +61,8 @@ subtítulos**, conservando siempre los capítulos del original.
   - clave en `TMDB_API_KEY` o en `data/secrets.json` (`{"tmdbApiKey":"…"}`, nunca en Git);
   - imágenes en `data/posters/<tmdbId>.jpg`, servidas en `/posters/<tmdbId>.jpg` (el navegador no llama a TMDB);
   - caché en `data/posters.json` (negativas 7 días) y consultas serializadas.
+- **Zoom de carátula**: pulsar una carátula abre un lightbox a tamaño grande con su título y año; se cierra con el botón ✕, pulsando el fondo o con `Escape`, sin seleccionar la fila.
+- **Duplicar como nuevo también en curso**: el detalle de un trabajo codificando o en pausa permite crear un pendiente nuevo con la misma entrada, CRF, denoise y pistas, buscando un nombre de salida libre (`(2).mkv`, `(3).mkv`…) sin interrumpir la codificación activa.
 - **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
 - **Progreso con FPS**: la cola y la cabecera del detalle muestran porcentaje, FPS actuales, media y ETA.
 - **Confirmación de cancelación**: tanto la X de la fila como el botón Cancelar del detalle abren un diálogo de confirmación.

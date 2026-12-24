@@ -148,6 +148,45 @@ async function setCrf(page, value) {
   await page.waitForSelector('#jobModalBackdrop[hidden]', { state: 'hidden' });
   await page.waitForFunction(() => document.querySelectorAll('#queueList .job-row').length === 2);
 
+  // Zoom de carátula: lightbox sin seleccionar la fila; cierre con botón, fondo y Escape
+  if (process.env.EXPECT_POSTERS === '1') {
+    await page.waitForFunction(() => {
+      const imgs = [...document.querySelectorAll('#queueList .job-poster img')];
+      return imgs.length === 2 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+    }, null, { timeout: 6000 });
+    const selectedBeforeZoom = await page.locator('#queueDetail .detail').getAttribute('data-detail-id');
+    const firstRowId = await page.locator('#queueList .job-row').first().getAttribute('data-id');
+    assert(firstRowId !== selectedBeforeZoom, 'el segundo trabajo debe quedar seleccionado tras crearlo');
+    const firstPoster = page.locator('#queueList .job-row').first().locator('.job-poster[data-action="zoom-poster"]');
+    await firstPoster.click();
+    await page.waitForSelector('#posterLightbox:not([hidden])');
+    await page.waitForFunction(() => {
+      const img = document.getElementById('posterLightboxImg');
+      return img && img.complete && img.naturalWidth > 0 && /^\/posters\//.test(img.getAttribute('src') || '');
+    });
+    const lightbox = await page.evaluate(() => ({
+      caption: document.getElementById('posterLightboxCaption')?.textContent || '',
+      alt: document.getElementById('posterLightboxImg')?.alt || '',
+      detailId: document.querySelector('#queueDetail .detail')?.dataset.detailId || '',
+      bodyLocked: document.body.classList.contains('lightbox-open'),
+    }));
+    assert(lightbox.caption.length > 0 && /Carátula/.test(lightbox.alt), `leyenda de la carátula: ${JSON.stringify(lightbox)}`);
+    assert(lightbox.detailId === selectedBeforeZoom, 'pulsar la carátula no debe seleccionar la fila');
+    assert(lightbox.bodyLocked, 'el lightbox bloquea el desplazamiento');
+    await page.screenshot({ path: path.join(OUT, '12-poster-zoom.png') });
+    await page.click('#posterLightboxClose');
+    await page.waitForSelector('#posterLightbox[hidden]', { state: 'hidden' });
+    await firstPoster.click();
+    await page.waitForSelector('#posterLightbox:not([hidden])');
+    await page.mouse.click(8, 8);
+    await page.waitForSelector('#posterLightbox[hidden]', { state: 'hidden' });
+    await firstPoster.click();
+    await page.waitForSelector('#posterLightbox:not([hidden])');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#posterLightbox[hidden]', { state: 'hidden' });
+    assert((await page.locator('#queueDetail .detail').getAttribute('data-detail-id')) === selectedBeforeZoom, 'cerrar el lightbox no cambia la selección');
+  }
+
   // Seleccionar el primero y ver Summary
   await page.locator('#queueList .job-row', { hasText: 'Children Of Men' }).click();
   await page.waitForSelector('#queueDetail .detail');
@@ -191,7 +230,7 @@ async function setCrf(page, value) {
   assert(/fps/.test(progressLine) && /media/.test(progressLine), `progreso debe mostrar fps actual y media: ${progressLine}`);
   assert(/fps/.test(await page.locator('#queueDetail .detail-sub').innerText()), 'cabecera del detalle debe mostrar fps');
   // No hay pausa ni eliminar por trabajo activo, ni botones de cola dentro del detalle
-  assert((await page.locator('#queueList .job-row.active-job [data-action]').count()) === 0, 'fila activa sin acciones por trabajo');
+  assert((await page.locator('#queueList .job-row.active-job [data-action]:not([data-action="zoom-poster"])').count()) === 0, 'fila activa sin acciones por trabajo');
   assert((await page.locator('#queueDetail [data-action="remove"], #queueDetail [data-action="pause"], #queueDetail [data-action="cancel"], #queueDetail [data-action="toggle-queue"], #queueDetail [data-action="stop-queue"]').count()) === 0, 'detalle activo sin acciones de pausa/eliminar/detener');
   // Detener cola (botón global) exige confirmación
   await page.click('#btnStopQueue');
@@ -200,6 +239,34 @@ async function setCrf(page, value) {
   await page.click('#confirmCancel');
   await page.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
   await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
+
+  // Duplicar el trabajo en curso como nuevo pendiente sin detener la codificación
+  const activeStateBefore = await (await ctx.request.get(`${BASE}/api/state`)).json();
+  const activeIdBefore = activeStateBefore.activeId;
+  const activeJobBefore = activeStateBefore.queue.find((j) => j.id === activeIdBefore);
+  assert(activeIdBefore && activeJobBefore && activeJobBefore.status === 'running', 'trabajo activo antes de duplicar');
+  await page.waitForSelector('#queueDetail [data-action="duplicate"]');
+  await page.click('#queueDetail [data-action="duplicate"]');
+  await page.waitForFunction((id) => {
+    const activeRow = document.querySelector(`#queueList .job-row[data-id="${id}"]`);
+    return activeRow && activeRow.classList.contains('active-job')
+      && [...document.querySelectorAll('#queueList .job-row')].some((row) => row.dataset.id !== id && /\(2\)\.mkv/.test(row.innerText));
+  }, activeIdBefore, { timeout: 8000 });
+  const afterDupState = await (await ctx.request.get(`${BASE}/api/state`)).json();
+  const activeAfterDup = afterDupState.queue.find((j) => j.id === activeIdBefore);
+  const dupJob = afterDupState.queue.find((j) => j.id !== activeIdBefore && /\(2\)\.mkv/.test(j.output));
+  assert(activeAfterDup && activeAfterDup.status === 'running' && afterDupState.activeId === activeIdBefore, 'el trabajo original sigue codificando tras duplicar');
+  assert(dupJob && dupJob.status === 'pending', 'el duplicado queda pendiente');
+  assert(dupJob.input === activeJobBefore.input && dupJob.crf === activeJobBefore.crf && dupJob.denoise === activeJobBefore.denoise, 'el duplicado conserva entrada y ajustes');
+  assert(JSON.stringify(dupJob.audioTracks) === JSON.stringify(activeJobBefore.audioTracks) && JSON.stringify(dupJob.subtitleTracks) === JSON.stringify(activeJobBefore.subtitleTracks), 'el duplicado conserva pistas');
+  assert(dupJob.output === activeJobBefore.output.replace(/\.mkv$/i, ' (2).mkv'), `salida duplicada esperada: ${dupJob.output}`);
+  assert((await page.locator('#queueDetail .detail').getAttribute('data-detail-id')) === dupJob.id, 'el duplicado queda seleccionado en la cola');
+  await page.screenshot({ path: path.join(OUT, '13-duplicar-activo.png') });
+  await ctx.request.delete(`${BASE}/api/jobs/${dupJob.id}`);
+  await page.waitForFunction((id) => !document.querySelector(`#queueList .job-row[data-id="${id}"]`), dupJob.id, { timeout: 6000 });
+  await page.locator('#queueList .job-row.active-job').click();
+  await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''));
+
   await page.click('#queueDetail [data-tab="statistics"]');
   // Pulsar el trabajo en codificación abre Statistics por defecto
   await page.locator('#queueList .job-row:not(.active-job)').click();
@@ -239,6 +306,15 @@ async function setCrf(page, value) {
       const img = document.querySelector('#historyList .job-poster img');
       return img && img.complete && img.naturalWidth > 0;
     }, null, { timeout: 6000 });
+    await page.locator('#historyList .job-poster[data-action="zoom-poster"]').first().click();
+    await page.waitForSelector('#posterLightbox:not([hidden])');
+    await page.waitForFunction(() => {
+      const img = document.getElementById('posterLightboxImg');
+      return img && img.complete && img.naturalWidth > 0;
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#posterLightbox[hidden]', { state: 'hidden' });
+    assert((await page.locator('#historyDetail .detail').count()) === 0, 'pulsar la carátula en el historial no debe seleccionar la fila');
   }
   await page.screenshot({ path: path.join(OUT, '08-historial.png') });
   await page.locator('#historyList .job-row').first().click();

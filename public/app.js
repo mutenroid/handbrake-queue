@@ -26,6 +26,8 @@
   let settings = { refreshIntervalSeconds: 10 };
   let settingsDefaults = { refreshIntervalSeconds: 10 };
   let settingsLimits = { refreshIntervalSeconds: { min: 1, max: 300 } };
+  let lightboxOpen = false;
+  let lightboxTrigger = null;
 
   const modal = {
     open: false,
@@ -177,6 +179,35 @@
     $('confirmBackdrop').hidden = false;
     setTimeout(() => { try { $('confirmCancel').focus(); } catch { /* ignore */ } }, 0);
     return new Promise((resolve) => { confirmResolver = resolve; });
+  }
+
+  function openPosterLightbox(src, caption) {
+    if (!src) return;
+    lightboxTrigger = document.activeElement;
+    const box = $('posterLightbox');
+    const img = $('posterLightboxImg');
+    const cap = $('posterLightboxCaption');
+    img.src = src;
+    img.alt = caption ? `Carátula de ${caption}` : 'Carátula';
+    cap.textContent = caption || '';
+    box.hidden = false;
+    lightboxOpen = true;
+    document.body.classList.add('lightbox-open');
+    setTimeout(() => { try { $('posterLightboxClose').focus(); } catch { /* ignore */ } }, 0);
+  }
+
+  function closePosterLightbox() {
+    if (!lightboxOpen) return;
+    lightboxOpen = false;
+    $('posterLightbox').hidden = true;
+    $('posterLightboxImg').removeAttribute('src');
+    $('posterLightboxCaption').textContent = '';
+    document.body.classList.remove('lightbox-open');
+    const trigger = lightboxTrigger;
+    lightboxTrigger = null;
+    if (trigger && document.contains(trigger)) {
+      try { trigger.focus({ preventScroll: true }); } catch { /* ignore */ }
+    }
   }
 
   function fpsSummary(progress) {
@@ -332,7 +363,9 @@
   function jobPosterHtml(job) {
     const title = [job.posterTitle, job.posterYear].filter(Boolean).join(' · ');
     if (job.poster) {
-      return `<div class="job-poster" title="${esc(title || 'Carátula TMDB')}"><img src="${esc(job.poster)}" alt="${esc(title ? `Carátula de ${title}` : 'Carátula')}" loading="lazy"></div>`;
+      const caption = title || 'Carátula';
+      const label = title ? `Ampliar carátula de ${title}` : 'Ampliar carátula';
+      return `<button type="button" class="job-poster poster-zoom" data-action="zoom-poster" data-poster="${esc(job.poster)}" data-caption="${esc(caption)}" title="${esc(label)}" aria-label="${esc(label)}"><img src="${esc(job.poster)}" alt="${esc(title ? `Carátula de ${title}` : 'Carátula')}" loading="lazy"></button>`;
     }
     return `<div class="job-poster placeholder" title="${esc(job.posterCheckedAt ? 'Sin carátula en TMDB' : 'Buscando carátula en TMDB…')}" aria-hidden="true">🎞</div>`;
   }
@@ -697,6 +730,9 @@
       actions += `<button class="btn btn-small" data-action="edit" data-id="${esc(job.id)}">Editar</button>`;
       actions += `<button class="btn btn-small btn-danger" data-action="remove" data-id="${esc(job.id)}">Quitar de la cola</button>`;
     }
+    if (location !== 'history' && (status === 'running' || status === 'paused')) {
+      actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
+    }
     if (location === 'history') {
       actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
       actions += `<button class="btn btn-small btn-danger" data-action="delete-history" data-id="${esc(job.id)}">Eliminar del historial</button>`;
@@ -963,6 +999,43 @@
     }
   }
 
+  function duplicateOutputCandidate(output, n) {
+    const text = String(output || '');
+    const slash = text.lastIndexOf('/');
+    const dir = slash >= 0 ? text.slice(0, slash) : '';
+    const base = slash >= 0 ? text.slice(slash + 1) : text;
+    const dot = base.lastIndexOf('.');
+    const stem = dot > 0 ? base.slice(0, dot) : base;
+    const ext = dot > 0 ? base.slice(dot) : '.mkv';
+    return `${dir ? `${dir}/` : ''}${stem} (${n})${ext}`;
+  }
+
+  function isOutputConflictError(err) {
+    return /ya existe|ya hay un trabajo/i.test(String((err && err.message) || ''));
+  }
+
+  async function duplicateQueueJob(job) {
+    const taken = new Set();
+    for (const j of (state && state.queue) || []) if (j && j.output) taken.add(j.output);
+    for (const j of historyJobs || []) if (j && j.output) taken.add(j.output);
+    const base = { input: job.input, crf: job.crf, denoise: job.denoise };
+    if (Array.isArray(job.audioTracks)) base.audioTracks = job.audioTracks;
+    if (Array.isArray(job.subtitleTracks)) base.subtitleTracks = job.subtitleTracks;
+    let lastErr = null;
+    for (let n = 2; n <= 500; n++) {
+      const output = duplicateOutputCandidate(job.output, n);
+      if (taken.has(output)) continue;
+      try {
+        return await api('/api/jobs', { method: 'POST', body: { ...base, output } });
+      } catch (err) {
+        lastErr = err;
+        if (isOutputConflictError(err)) { taken.add(output); continue; }
+        throw err;
+      }
+    }
+    throw lastErr || new Error('No se pudo encontrar un nombre de salida libre');
+  }
+
   async function doAction(action, id) {
     try {
       if (action === 'back') {
@@ -1000,6 +1073,21 @@
         return;
       }
       if (action === 'duplicate') {
+        const queueJob = state && state.queue.find((j) => j.id === id);
+        if (queueJob) {
+          const res = await duplicateQueueJob(queueJob);
+          await refreshState();
+          if (res && res.job) queueSelectedId = res.job.id;
+          switchView('queue');
+          if (res && res.job) {
+            detailTab = defaultTabForJob(res.job);
+            queueDetailSig = '';
+            document.body.classList.add('mobile-detail');
+            renderAll();
+          }
+          toast('Trabajo duplicado en la cola (pendiente de iniciar)', 'success');
+          return;
+        }
         const res = await api(`/api/history/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
         await refreshHistory();
         await refreshState();
@@ -1610,6 +1698,11 @@
       if (actionEl) {
         ev.stopPropagation();
         if (actionEl.disabled) return;
+        if (actionEl.dataset.action === 'zoom-poster') {
+          ev.preventDefault();
+          openPosterLightbox(actionEl.dataset.poster, actionEl.dataset.caption);
+          return;
+        }
         doAction(actionEl.dataset.action, actionEl.dataset.id);
         return;
       }
@@ -1617,6 +1710,7 @@
       if (row) selectQueueJob(row.dataset.id);
     });
     $('queueList').addEventListener('keydown', (ev) => {
+      if (ev.target.closest('[data-action]')) return;
       if (ev.key === 'Enter' || ev.key === ' ') {
         const row = ev.target.closest('.job-row');
         if (row) { ev.preventDefault(); selectQueueJob(row.dataset.id); }
@@ -1646,10 +1740,23 @@
 
     // historial
     $('historyList').addEventListener('click', (ev) => {
+      const actionEl = ev.target.closest('[data-action]');
+      if (actionEl) {
+        ev.stopPropagation();
+        if (actionEl.disabled) return;
+        if (actionEl.dataset.action === 'zoom-poster') {
+          ev.preventDefault();
+          openPosterLightbox(actionEl.dataset.poster, actionEl.dataset.caption);
+          return;
+        }
+        doAction(actionEl.dataset.action, actionEl.dataset.id);
+        return;
+      }
       const row = ev.target.closest('.job-row');
       if (row) selectHistoryJob(row.dataset.id);
     });
     $('historyList').addEventListener('keydown', (ev) => {
+      if (ev.target.closest('[data-action]')) return;
       if (ev.key === 'Enter' || ev.key === ' ') {
         const row = ev.target.closest('.job-row');
         if (row) { ev.preventDefault(); selectHistoryJob(row.dataset.id); }
@@ -1694,6 +1801,12 @@
       renderHistoryDetail();
     });
 
+    // lightbox de carátula
+    $('posterLightboxClose').addEventListener('click', closePosterLightbox);
+    $('posterLightbox').addEventListener('click', (ev) => {
+      if (ev.target === $('posterLightbox') || ev.target.hasAttribute('data-poster-close')) closePosterLightbox();
+    });
+
     // modal
     $('jobModalClose').addEventListener('click', closeJobModal);
     $('jobModalCancel').addEventListener('click', closeJobModal);
@@ -1706,6 +1819,7 @@
       if (ev.target === $('confirmBackdrop')) settleConfirm(false);
     });
     document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && lightboxOpen) { closePosterLightbox(); return; }
       if (ev.key === 'Escape' && confirmResolver) { settleConfirm(false); return; }
       if (ev.key === 'Escape' && modal.open) closeJobModal();
     });
