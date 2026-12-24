@@ -1301,7 +1301,7 @@
     if (modal.scanStatus === 'scanning') {
       statusEl.hidden = false;
       statusEl.className = 'scan-status scanning';
-      statusEl.textContent = 'Escaneando pistas de audio, subtítulos y capítulos…';
+      statusEl.innerHTML = '<span class="scan-indicator" aria-hidden="true"></span><span>Escaneando pistas de audio, subtítulos y capítulos con HandBrakeCLI…</span>';
       editors.hidden = true;
     } else if (modal.scanStatus === 'error') {
       statusEl.hidden = false;
@@ -1309,11 +1309,21 @@
       statusEl.textContent = `No se pudo escanear el archivo: ${modal.scanError || 'error desconocido'}`;
       editors.hidden = true;
     } else if (modal.scanStatus === 'ready') {
-      statusEl.hidden = true;
+      if (modal.subtitleCountsStatus === 'loading') {
+        statusEl.hidden = false;
+        statusEl.className = 'scan-status counting';
+        statusEl.innerHTML = '<span class="scan-indicator" aria-hidden="true"></span><span>Pistas detectadas. Contando los elementos de cada subtítulo; puede tardar unos segundos…</span>';
+      } else {
+        statusEl.hidden = true;
+        statusEl.className = 'scan-status';
+        statusEl.textContent = '';
+      }
       editors.hidden = false;
       renderTrackEditors();
     } else {
       statusEl.hidden = true;
+      statusEl.className = 'scan-status';
+      statusEl.textContent = '';
       editors.hidden = true;
     }
     updateModalSubmitState();
@@ -1351,21 +1361,32 @@
     return count == null ? '—' : String(count);
   }
 
+  function subtitleElementsHtml(sub) {
+    const text = subtitleElementsText(sub);
+    if (text === 'calculando…') {
+      return '<span class="sub-count-loading"><span class="mini-spinner" aria-hidden="true"></span>calculando…</span>';
+    }
+    return esc(text);
+  }
+
   function subtitleRowHtml(sub) {
     const selected = modal.subtitleTracks.includes(Number(sub.trackNumber));
     const name = sub.name || sub.language || sub.languageCode || 'Sin nombre';
-    const details = [`Nombre: ${sub.name || '—'}`, `Elementos: ${subtitleElementsText(sub)}`];
-    if (sub.language) details.push(sub.language);
-    else if (sub.languageCode) details.push(sub.languageCode);
+    const details = [
+      `Nombre: ${esc(sub.name || '—')}`,
+      `Elementos: ${subtitleElementsHtml(sub)}`,
+    ];
+    if (sub.language) details.push(esc(sub.language));
+    else if (sub.languageCode) details.push(esc(sub.languageCode));
     else details.push('und');
-    details.push(sub.format === 'bitmap' ? 'imagen (PGS/DVD)' : 'texto');
-    if (sub.sourceName) details.push(`Fuente: ${sub.sourceName}`);
+    details.push(esc(sub.format === 'bitmap' ? 'imagen (PGS/DVD)' : 'texto'));
+    if (sub.sourceName) details.push(`Fuente: ${esc(sub.sourceName)}`);
     if (sub.attributes && sub.attributes.Default) details.push('Predeterminada');
     if (sub.attributes && sub.attributes.Forced) details.push('Forzada');
     return `<div class="track-row ${selected ? 'selected' : ''}">
       <div class="track-row-info">
         <div class="track-row-name"><span class="track-badge">#${esc(sub.trackNumber)}</span>${esc(name)}</div>
-        <div class="track-row-detail">${details.map(esc).join(' · ')}</div>
+        <div class="track-row-detail">${details.join(' · ')}</div>
       </div>
       <button type="button" class="btn btn-small ${selected ? 'btn-danger' : 'btn-success'}" data-track-toggle="subtitle" data-track="${esc(sub.trackNumber)}">${selected ? 'Quitar' : 'Añadir'}</button>
     </div>`;
@@ -1402,7 +1423,7 @@
       modal.subtitleCountsStatus = 'error';
       modal.subtitleCountsError = err.message;
     }
-    if (modal.scanStatus === 'ready') renderTrackEditors();
+    if (modal.scanStatus === 'ready') renderScanUI();
   }
 
   async function scanInputForModal(inputRel, initial = null, opts = {}) {

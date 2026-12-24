@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f172a">
   <title>HandBrake Queue</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <link rel="stylesheet" href="/styles.css?v=0.10.0-ui1">
+  <link rel="stylesheet" href="/styles.css?v=0.10.0-ui2">
 </head>
 <body>
   <div class="app">
@@ -222,7 +222,7 @@
           <p class="hint">Origen: <code id="sourcePrefixLabel">/media/4K</code> (solo lectura). Al seleccionar un archivo se escanean sus pistas.</p>
         </div>
 
-        <div class="scan-status" id="scanStatus" hidden></div>
+        <div class="scan-status" id="scanStatus" role="status" aria-live="polite" hidden></div>
         <div class="track-editors" id="trackEditors" hidden>
           <div class="track-meta-row">
             <div class="track-meta" id="scanMetaLine"></div>
@@ -318,6 +318,6 @@
   </div>
 
   <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
-  <script src="/app.js?v=0.10.0-ui1"></script>
+  <script src="/app.js?v=0.10.0-ui2"></script>
 </body>
 </html>

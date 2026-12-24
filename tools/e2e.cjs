@@ -35,6 +35,16 @@ async function setCrf(page, value) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('dialog', (d) => d.accept());
+  let scanDelayMs = 0;
+  let subtitleCountDelayMs = 0;
+  await page.route('**/api/scan', async (route) => {
+    if (scanDelayMs) await new Promise((resolve) => setTimeout(resolve, scanDelayMs));
+    await route.continue();
+  });
+  await page.route('**/api/subtitle-counts', async (route) => {
+    if (subtitleCountDelayMs) await new Promise((resolve) => setTimeout(resolve, subtitleCountDelayMs));
+    await route.continue();
+  });
 
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
@@ -81,8 +91,23 @@ async function setCrf(page, value) {
   await page.waitForFunction(() => /Descendente/.test(document.querySelector('#browserOrder')?.textContent || ''));
   await page.waitForTimeout(150);
 
+  scanDelayMs = 450;
+  subtitleCountDelayMs = 1100;
   await page.locator('#browserList .browser-item', { hasText: 'Children Of Men' }).click();
+  await page.waitForSelector('#scanStatus.scanning:not([hidden])');
+  assert(/Escaneando pistas de audio, subtítulos y capítulos con HandBrakeCLI/.test(await page.locator('#scanStatus').innerText()), 'aviso durante el escaneo de pistas');
+  const scanIndicator = page.locator('#scanStatus .scan-indicator');
+  assert((await scanIndicator.count()) === 1, 'indicador animado durante el escaneo');
+  assert((await scanIndicator.evaluate((el) => getComputedStyle(el).animationName)) === 'scan-spin', 'animación del indicador de escaneo');
   await page.waitForSelector('#trackEditors:not([hidden])');
+  await page.waitForSelector('#scanStatus.counting:not([hidden])');
+  assert(/Pistas detectadas\. Contando los elementos de cada subtítulo/.test(await page.locator('#scanStatus').innerText()), 'aviso durante el recuento de subtítulos');
+  assert((await page.locator('#subtitleTrackList .sub-count-loading .mini-spinner').count()) === 2, 'indicador por subtítulo mientras calcula');
+  assert(/Elementos: .*calculando…/.test((await page.locator('#subtitleTrackList').innerText()).replace(/\n/g, ' ')), 'cada subtítulo pendiente indica calculando');
+  await page.screenshot({ path: path.join(OUT, '14-contando-subtitulos.png') });
+  await page.waitForFunction(() => document.getElementById('scanStatus')?.hidden === true, null, { timeout: 5000 });
+  scanDelayMs = 0;
+  subtitleCountDelayMs = 0;
   assert((await page.locator('#audioTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de audio');
   assert((await page.locator('#subtitleTrackList .track-row').count()) === 2, 'deben aparecer 2 pistas de subtítulos');
   await page.waitForFunction(() => /Elementos: 12/.test(document.querySelector('#subtitleTrackList')?.innerText || '') && /Elementos: 5/.test(document.querySelector('#subtitleTrackList')?.innerText || ''), null, { timeout: 4000 });

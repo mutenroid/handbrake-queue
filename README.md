@@ -32,7 +32,10 @@ subtítulos**, conservando siempre los capítulos del original.
   quitar** pistas de audio y de subtítulos antes de crear el trabajo.
 - **Número de elementos por subtítulo**: se muestra en cada pista (metadatos
   `NUMBER_OF_FRAMES` si existen o recuento de paquetes con `ffprobe` si hay que
-  calcularlo, en segundo plano y cacheado).
+  calcularlo, en segundo plano y cacheado). Mientras se escanea el archivo o se
+  cuentan los subtítulos se muestra un aviso discreto con indicador animado
+  («Escaneando pistas…» / «Contando los elementos de cada subtítulo…») y cada
+  pista pendiente indica «calculando…».
 - Botón **↻ Recargar pistas**: vuelve a escanear el archivo y restaura todas las
   pistas con la selección por defecto del preset.
 - **Badges de la película de origen**: resolución (`UHD`, `QHD`, `FHD`, `HD`, `SD`), códec (`HEVC`, `H.264`, `AV1`, `VP9`…) y HDR (`DV`, `HDR10+`, `HDR10`, `HLG`) en la ficha del archivo y en el Summary.
