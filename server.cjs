@@ -19,6 +19,7 @@ const { createJsonBlockReader, normalizeProgress } = require('./lib/logparse');
 const { annotateJob, formatDuration, formatBytes, buildSummary } = require('./lib/summary');
 const { defaultAudioSelection, defaultSubtitleSelection, normalizeTrackSelection } = require('./lib/tracks');
 const { createPosterService } = require('./lib/posters');
+const { createNotifyService } = require('./lib/notify');
 
 // ---------------------------------------------------------------- configuración
 const PORT = Number(process.env.PORT || 8080);
@@ -65,6 +66,7 @@ try {
 }
 
 const posterService = createPosterService({ dataDir: DATA_DIR });
+const notifyService = createNotifyService({ dataDir: DATA_DIR });
 let state = { queue: [], history: [], queueRunning: false, queuePaused: false };
 let storage = { free: null, total: null };
 let settings = { ...DEFAULT_SETTINGS };
@@ -913,6 +915,14 @@ function kick() {
   startJob(next).catch((err) => console.error('[handbrake-queue] error al iniciar:', err));
 }
 
+async function waitForChild(current, timeoutMs = 1500) {
+  const started = Date.now();
+  while (current && !current.child && !current.finished && Date.now() - started < timeoutMs) {
+    await sleep(20);
+  }
+  return Boolean(current && current.child && !current.finished);
+}
+
 function writeStdin(a, text) {
   try {
     if (a && a.child && a.child.stdin && !a.child.stdin.destroyed) {
@@ -1046,6 +1056,16 @@ function maybeStatSize(current) {
   });
 }
 
+function notifyFinishedJob(job) {
+  notifyService.notifyJob(job)
+    .then((res) => {
+      if (!res.ok && !res.skipped) {
+        console.error(`[handbrake-queue] no se pudo enviar notificación ntfy de ${job.id}: ${res.error || res.status}`);
+      }
+    })
+    .catch((err) => console.error(`[handbrake-queue] error enviando notificación ntfy de ${job.id}: ${err.message}`));
+}
+
 async function finishJob(current, code, signal, spawnError) {
   if (current.finished) return;
   current.finished = true;
@@ -1140,6 +1160,7 @@ async function finishJob(current, code, signal, spawnError) {
     state.queuePaused = false;
   }
   await persistNow();
+  notifyFinishedJob(job);
   setImmediate(kick);
 }
 
@@ -1147,6 +1168,7 @@ async function pauseActiveJob(id) {
   if (!active || active.job.id !== id) fail(409, 'el trabajo no está en curso');
   const job = active.job;
   if (job.status !== 'running') fail(409, 'el trabajo no está en estado de codificación');
+  await waitForChild(active);
   if (!writeStdin(active, 'p\n')) fail(500, 'no se pudo enviar la orden de pausa a HandBrakeCLI');
   job.status = 'paused';
   job.stats.pausedAt = Date.now();
@@ -1160,6 +1182,7 @@ async function resumeActiveJob(id) {
   if (!active || active.job.id !== id) fail(409, 'el trabajo no está en curso');
   const job = active.job;
   if (job.status !== 'paused') fail(409, 'el trabajo no está pausado');
+  await waitForChild(active);
   if (!writeStdin(active, 'r\n')) fail(500, 'no se pudo enviar la orden de reanudación a HandBrakeCLI');
   const now = Date.now();
   if (job.stats.pausedAt) {
@@ -1418,6 +1441,37 @@ async function handleApi(req, res, url) {
       defaults: { ...DEFAULT_SETTINGS },
       limits: SETTINGS_LIMITS,
     });
+    return;
+  }
+
+  if (p === '/api/notifications' && method === 'GET') {
+    json(res, 200, { ok: true, config: notifyService.getPublicConfig() });
+    return;
+  }
+
+  if (p === '/api/notifications' && method === 'PUT') {
+    const body = await readJsonBody(req);
+    try {
+      const config = await notifyService.updateConfig(body);
+      json(res, 200, { ok: true, config });
+    } catch (err) {
+      fail(400, err.message);
+    }
+    return;
+  }
+
+  if (p === '/api/notifications/test' && method === 'POST') {
+    const cfg = notifyService.getPublicConfig();
+    if (!cfg.enabled) fail(400, 'Las notificaciones ntfy están desactivadas');
+    if (!cfg.hasToken) fail(400, 'Falta configurar el token de ntfy');
+    const result = await notifyService.send({
+      title: 'HandBrake Queue',
+      message: 'Notificación de prueba',
+      priority: 3,
+      tags: ['bell'],
+    });
+    if (!result.ok) fail(502, `No se pudo enviar a ntfy: ${result.error || result.status}`);
+    json(res, 200, { ok: true, result });
     return;
   }
 
@@ -1698,6 +1752,7 @@ async function serveStatic(req, res, url) {
 
 // -------------------------------------------------------------------- inicio
 async function initialize() {
+  await notifyService.load();
   await Promise.all([
     fsp.mkdir(DATA_DIR, { recursive: true }),
     fsp.mkdir(LOG_DIR, { recursive: true }),
@@ -1728,6 +1783,7 @@ async function initialize() {
 
   let changed = false;
   const remaining = [];
+  const interruptedNow = [];
   for (const job of state.queue) {
     if (job.status === 'running' || job.status === 'paused') {
       const now = Date.now();
@@ -1756,6 +1812,7 @@ async function initialize() {
         } catch { /* ignore */ }
       }
       state.history.unshift(job);
+      interruptedNow.push(job);
       changed = true;
     } else {
       if (job.status === 'pending' && job.metaStatus === 'scanning') {
@@ -1767,6 +1824,7 @@ async function initialize() {
   }
   state.queue = remaining;
   if (changed) await persistNow();
+  for (const job of interruptedNow) notifyFinishedJob(job);
 
   // escanear metadatos de pendientes que aún no los tengan (en segundo plano)
   for (const job of state.queue) {

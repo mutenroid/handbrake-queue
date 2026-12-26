@@ -26,11 +26,7 @@
   let settings = { refreshIntervalSeconds: 10 };
   let settingsDefaults = { refreshIntervalSeconds: 10 };
   let settingsLimits = { refreshIntervalSeconds: { min: 1, max: 300 } };
-  const NOTIFY_STORAGE_KEY = 'hbq.browserNotify.v1';
-  const NOTIFY_CLAIM_KEY = 'hbq.notified.v1';
-  let notifyConfig = loadNotifyConfig();
-  let knownHistoryIds = new Set();
-  let historyBaselineReady = false;
+  let notifyConfig = { enabled: true, url: '', topic: '', hasToken: false, tokenFromEnv: false };
   let lightboxOpen = false;
   let lightboxTrigger = null;
 
@@ -92,114 +88,57 @@
     return `${value.toFixed(value >= 10 || i === 0 ? 2 : 2)} ${units[i]}`;
   }
 
-  // ------------------------------------------------------------- notificaciones
-  function defaultNotifyConfig() {
-    return { enabled: true };
+  // ------------------------------------------------------------- notificaciones ntfy
+  function notifyStatusText() {
+    if (!notifyConfig.url) return 'Cargando configuración de ntfy…';
+    const state = notifyConfig.enabled ? 'Activadas' : 'Desactivadas';
+    const token = notifyConfig.hasToken
+      ? (notifyConfig.tokenFromEnv ? 'token por entorno' : 'token guardado')
+      : 'sin token';
+    return `${state} · ${notifyConfig.url} · topic «${notifyConfig.topic || '—'}» · ${token}.`;
   }
 
-  function loadNotifyConfig() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(NOTIFY_STORAGE_KEY) || 'null');
-      if (raw && typeof raw === 'object') return { enabled: raw.enabled !== false };
-    } catch { /* localStorage no disponible o valor inválido */ }
-    return defaultNotifyConfig();
-  }
-
-  function notifySupported() {
-    return typeof Notification !== 'undefined';
-  }
-
-  function updateNotifyStatus(extra = '') {
+  function updateNotifyStatus(text = '') {
     const el = $('notifyStatus');
-    if (!el) return;
-    if (extra) { el.textContent = extra; return; }
-    if (!notifySupported()) {
-      el.textContent = 'Este navegador no soporta notificaciones.';
-      const testBtn = $('btnTestNotify');
-      if (testBtn) testBtn.disabled = true;
-      return;
-    }
-    const perm = Notification.permission;
-    const state = notifyConfig.enabled ? 'Avisos activados' : 'Avisos desactivados';
-    let msg;
-    if (perm === 'granted') msg = 'Permiso concedido. Chrome mostrará una notificación al completar o abortar un trabajo.';
-    else if (perm === 'denied') msg = 'Permiso bloqueado en Chrome. Actívalo en los ajustes del sitio y pulsa «Permitir notificaciones» o recarga.';
-    else msg = 'Permiso sin conceder. Pulsa «Permitir notificaciones» y acepta el diálogo de Chrome.';
-    const secure = (typeof window !== 'undefined' && !window.isSecureContext)
-      ? ' La página se sirve por HTTP: Chrome puede exigir HTTPS o una excepción de origen seguro.'
-      : '';
-    el.textContent = `${state}. ${msg}${secure}`;
-    const permBtn = $('btnNotifyPermission');
-    if (permBtn) {
-      permBtn.disabled = perm === 'granted';
-      permBtn.textContent = perm === 'granted' ? 'Permiso concedido' : 'Permitir notificaciones';
-    }
-    const testBtn = $('btnTestNotify');
-    if (testBtn) testBtn.disabled = perm !== 'granted';
+    if (el) el.textContent = text || notifyStatusText();
   }
 
-  function claimNotification(id) {
-    if (!id) return false;
+  function renderNotifyForm() {
+    if (!$('notifyEnabled')) return;
+    $('notifyEnabled').checked = Boolean(notifyConfig.enabled);
+    $('notifyUrl').value = notifyConfig.url || '';
+    $('notifyTopic').value = notifyConfig.topic || '';
+    const tokenInput = $('notifyToken');
+    tokenInput.value = '';
+    tokenInput.placeholder = notifyConfig.hasToken ? 'Token guardado (dejar vacío para conservar)' : 'tk_… (o usuario:contraseña)';
+    updateNotifyStatus();
+  }
+
+  async function loadNotifyConfig() {
     try {
-      const raw = JSON.parse(localStorage.getItem(NOTIFY_CLAIM_KEY) || '[]');
-      const list = Array.isArray(raw) ? raw : [];
-      if (list.includes(id)) return false;
-      list.push(id);
-      localStorage.setItem(NOTIFY_CLAIM_KEY, JSON.stringify(list.slice(-200)));
-      return true;
-    } catch {
-      return true;
+      const res = await api('/api/notifications');
+      notifyConfig = Object.assign({ enabled: true, url: '', topic: '', hasToken: false, tokenFromEnv: false }, res.config || {});
+      renderNotifyForm();
+      return notifyConfig;
+    } catch (err) {
+      updateNotifyStatus(`No se pudo cargar la configuración de ntfy: ${err.message}`);
+      return null;
     }
   }
 
-  function notificationForJob(job) {
-    const status = job.status;
-    const meta = {
-      completed: { title: 'HandBrake Queue · Completado', detail: 'Completado correctamente' },
-      failed: { title: 'HandBrake Queue · Fallido', detail: 'Fallido' },
-      cancelled: { title: 'HandBrake Queue · Cancelado', detail: 'Cancelado' },
-      interrupted: { title: 'HandBrake Queue · Interrumpido', detail: 'Interrumpido' },
-    }[status] || { title: 'HandBrake Queue · Trabajo finalizado', detail: statusLabel(status) };
-    let detail = meta.detail;
-    const size = job.stats && (job.stats.finalSize != null ? job.stats.finalSize : job.stats.fileSize);
-    if (status === 'completed' && Number(size) > 0) detail += ` · ${formatBytes(size)}`;
-    else if (status !== 'completed' && job.error) detail += `: ${job.error}`;
-    return { title: meta.title, message: `${job.output}\n${detail}` };
-  }
-
-  function showBrowserNotification(title, message, opts = {}) {
-    if (!opts.force && !notifyConfig.enabled) return false;
-    if (!notifySupported() || Notification.permission !== 'granted') return false;
-    try {
-      const n = new Notification(title, {
-        body: message,
-        icon: new URL('/icon.svg', location.href).href,
-        tag: `hbq-${opts.jobId || Date.now()}`,
-        requireInteraction: Boolean(opts.requireInteraction),
-      });
-      n.onclick = () => {
-        try { window.focus(); n.close(); } catch { /* ignore */ }
-      };
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function notifyTerminalJob(job) {
-    if (!job || !notifyConfig.enabled) return;
-    const info = notificationForJob(job);
-    if (notifySupported() && Notification.permission === 'granted') {
-      if (!claimNotification(job.id)) return;
-      showBrowserNotification(info.title, info.message, {
-        jobId: job.id,
-        requireInteraction: job.status !== 'completed',
-      });
-      return;
-    }
-    if (typeof document !== 'undefined' && !document.hidden) {
-      toast(`${info.title}: ${job.output}`, job.status === 'completed' ? 'success' : 'error');
-    }
+  async function saveNotifyConfig(showToast = true) {
+    const body = {
+      enabled: Boolean($('notifyEnabled').checked),
+      url: $('notifyUrl').value.trim().replace(/\/+$/, ''),
+      topic: $('notifyTopic').value.trim(),
+    };
+    const token = $('notifyToken').value.trim();
+    if (token) body.token = token;
+    const res = await api('/api/notifications', { method: 'PUT', body });
+    notifyConfig = Object.assign({ enabled: true, url: '', topic: '', hasToken: false, tokenFromEnv: false }, res.config || {});
+    renderNotifyForm();
+    if (showToast) toast('Notificaciones ntfy guardadas', 'success');
+    return notifyConfig;
   }
 
   function formatDurationMs(ms) {
@@ -1027,18 +966,9 @@
     historyJobs = Array.isArray(data.jobs) ? data.jobs : [];
     historyLoaded = true;
     lastHistoryCount = state ? state.counts.history : historyJobs.length;
-    const newlyFinished = [];
-    if (historyBaselineReady) {
-      for (const job of historyJobs) {
-        if (!knownHistoryIds.has(job.id)) newlyFinished.push(job);
-      }
-    }
-    for (const job of historyJobs) knownHistoryIds.add(job.id);
-    historyBaselineReady = true;
     if (historySelectedId && !historyJobs.some((j) => j.id === historySelectedId)) {
       historySelectedId = null;
     }
-    for (const job of newlyFinished) void notifyTerminalJob(job);
   }
 
   async function fetchLog(jobId, force = false) {
@@ -1270,6 +1200,7 @@
     $('navSettings').classList.toggle('active', view === 'settings');
     if (view === 'settings') {
       renderSettings();
+      void loadNotifyConfig();
     } else if (view === 'history') {
       refreshHistory()
         .then(() => {
@@ -1300,8 +1231,7 @@
     $('settingsPreset').textContent = config.preset.name;
     $('settingsSource').textContent = config.sourceLabel;
     $('settingsDest').textContent = config.destLabel;
-    $('notifyEnabled').checked = Boolean(notifyConfig.enabled);
-    updateNotifyStatus();
+    renderNotifyForm();
   }
 
   async function saveRefreshInterval(seconds, successMessage) {
@@ -1827,31 +1757,32 @@
       $('refreshInterval').value = String(def);
       await saveRefreshInterval(def, `Intervalo restaurado a ${def} s`);
     });
-    $('notifyEnabled').addEventListener('change', () => {
-      notifyConfig = { enabled: Boolean($('notifyEnabled').checked) };
-      try { localStorage.setItem(NOTIFY_STORAGE_KEY, JSON.stringify(notifyConfig)); } catch { /* ignore */ }
-      updateNotifyStatus();
-    });
-    $('btnNotifyPermission').addEventListener('click', async () => {
-      if (!notifySupported()) { updateNotifyStatus(); return; }
+    $('notifyForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = $('btnSaveNotify');
+      btn.disabled = true;
       try {
-        const result = await new Promise((resolve) => {
-          const maybe = Notification.requestPermission((p) => resolve(p));
-          if (maybe && typeof maybe.then === 'function') maybe.then(resolve, () => resolve(Notification.permission));
-        });
-        if (result === 'granted') toast('Notificaciones del navegador permitidas', 'success');
-        else if (result === 'denied') toast('Chrome ha bloqueado las notificaciones para este sitio', 'error');
+        await saveNotifyConfig(true);
       } catch (err) {
-        toast(`No se pudo pedir permiso: ${err.message}`, 'error');
+        updateNotifyStatus(`Error: ${err.message}`);
+        toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
       }
-      updateNotifyStatus();
     });
-    $('btnTestNotify').addEventListener('click', () => {
-      const shown = showBrowserNotification('HandBrake Queue', 'Notificación de prueba', { force: true });
-      if (shown) toast('Notificación de prueba enviada', 'success');
-      else {
-        updateNotifyStatus('No se pudo mostrar la notificación. Revisa el permiso de Chrome.');
-        toast('No se pudo mostrar la notificación', 'error');
+    $('btnTestNotify').addEventListener('click', async () => {
+      const btn = $('btnTestNotify');
+      btn.disabled = true;
+      try {
+        await saveNotifyConfig(false);
+        await api('/api/notifications/test', { method: 'POST' });
+        updateNotifyStatus('Notificación de prueba enviada a ntfy.');
+        toast('Notificación de prueba enviada a ntfy', 'success');
+      } catch (err) {
+        updateNotifyStatus(`Error: ${err.message}`);
+        toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
       }
     });
     $('btnCheckUpdate').addEventListener('click', async () => {

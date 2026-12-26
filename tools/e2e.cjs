@@ -5,6 +5,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
 const { chromium } = require('playwright');
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:30527';
@@ -37,29 +38,23 @@ async function setCrf(page, value) {
 }
 
 (async () => {
+  const ntfyRequests = [];
+  const ntfyServer = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => { raw += chunk; });
+    req.on('end', () => {
+      let body = null;
+      try { body = JSON.parse(raw); } catch { body = { raw }; }
+      ntfyRequests.push({ url: req.url, auth: req.headers.authorization || '', contentType: req.headers['content-type'] || '', body });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: 'mock-ntfy-' + ntfyRequests.length }));
+    });
+  });
+  await new Promise((resolve) => ntfyServer.listen(0, '127.0.0.1', resolve));
+  const ntfyUrl = `http://127.0.0.1:${ntfyServer.address().port}`;
+
   const browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'es-ES' });
-  await ctx.addInitScript(() => {
-    window.__notifications = [];
-    class FakeNotification {
-      static permission = 'default';
-      static requestPermission(callback) {
-        FakeNotification.permission = 'granted';
-        if (typeof callback === 'function') callback('granted');
-        return Promise.resolve('granted');
-      }
-      constructor(title, options = {}) {
-        this.title = title;
-        this.body = options.body || '';
-        this.tag = options.tag || '';
-        this.options = options;
-        this.onclick = null;
-        window.__notifications.push({ title, body: this.body, tag: this.tag, options });
-      }
-      close() {}
-    }
-    Object.defineProperty(window, 'Notification', { value: FakeNotification, configurable: true, writable: true });
-  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
@@ -79,7 +74,7 @@ async function setCrf(page, value) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.11\.0/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.12\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   assert(/libres/.test(await page.locator('#storageBadge').innerText()), 'espacio libre visible donde estaba la versión');
   assert((await page.locator('#viewQueue h2').innerText()).trim() === 'Estado actual', 'cabecera principal renombrada a Estado actual');
@@ -91,23 +86,23 @@ async function setCrf(page, value) {
   await page.waitForSelector('#viewSettings:not([hidden])');
   assert((await page.inputValue('#refreshInterval')) === '10', 'intervalo por defecto 10 s');
   assert(/por defecto:\s*10\s*s/i.test(await page.locator('#viewSettings').innerText()), 'default 10 s en ajustes');
-  assert(await page.isChecked('#notifyEnabled'), 'notificaciones activadas por defecto');
-  assert(/Avisos activados/.test(await page.locator('#notifyStatus').innerText()), 'avisos activados por defecto');
-  assert(/Permiso sin conceder/.test(await page.locator('#notifyStatus').innerText()), 'permiso pendiente al inicio');
-  assert(await page.locator('#btnTestNotify').isDisabled(), 'probar deshabilitado sin permiso');
-  await page.click('#btnNotifyPermission');
-  await page.waitForFunction(() => /Permiso concedido/.test(document.querySelector('#notifyStatus')?.textContent || ''));
-  assert(!(await page.locator('#btnTestNotify').isDisabled()), 'probar habilitado tras conceder permiso');
+  await page.waitForFunction(() => /^http/.test(document.getElementById('notifyUrl')?.value || ''));
+  assert(await page.isChecked('#notifyEnabled'), 'notificaciones ntfy activadas por defecto');
+  assert(/Activadas/.test(await page.locator('#notifyStatus').innerText()), 'estado de ntfy activado');
+  assert(/sin token/.test(await page.locator('#notifyStatus').innerText()), 'ntfy sin token al inicio');
+  await page.fill('#notifyUrl', ntfyUrl);
+  await page.fill('#notifyTopic', 'hbq-e2e');
+  await page.fill('#notifyToken', 'tk_e2e');
+  await page.click('#btnSaveNotify');
+  await page.waitForFunction(() => /topic «hbq-e2e»/.test(document.querySelector('#notifyStatus')?.textContent || '') && /token guardado/.test(document.querySelector('#notifyStatus')?.textContent || ''));
+  const cfgResp = await ctx.request.get(`${BASE}/api/notifications`);
+  const cfgJson = await cfgResp.json();
+  assert(cfgJson.config.enabled === true && cfgJson.config.url === ntfyUrl && cfgJson.config.topic === 'hbq-e2e' && cfgJson.config.hasToken === true, `config ntfy guardada: ${JSON.stringify(cfgJson)}`);
+  assert(!('token' in cfgJson.config), 'la API no devuelve el token');
   await page.click('#btnTestNotify');
-  await page.waitForFunction(() => (window.__notifications || []).some((n) => /Notificación de prueba/.test(n.body || '')));
-  const testNotification = await page.evaluate(() => window.__notifications.find((n) => /Notificación de prueba/.test(n.body || '')));
-  assert(testNotification.title === 'HandBrake Queue' && testNotification.body === 'Notificación de prueba', `notificación de prueba: ${JSON.stringify(testNotification)}`);
-  await page.uncheck('#notifyEnabled');
-  await page.waitForFunction(() => /Avisos desactivados/.test(document.querySelector('#notifyStatus')?.textContent || ''));
-  const disabledNotify = await page.evaluate(() => JSON.parse(localStorage.getItem('hbq.browserNotify.v1') || 'null'));
-  assert(disabledNotify && disabledNotify.enabled === false, 'preferencia de avisos desactivada guardada');
-  await page.check('#notifyEnabled');
-  await page.waitForFunction(() => /Avisos activados/.test(document.querySelector('#notifyStatus')?.textContent || ''));
+  await waitFor(() => ntfyRequests.some((r) => r.body && r.body.title === 'HandBrake Queue' && r.body.message === 'Notificación de prueba'), 'notificación de prueba ntfy');
+  const testNtfy = ntfyRequests.find((r) => r.body && r.body.title === 'HandBrake Queue' && r.body.message === 'Notificación de prueba');
+  assert(testNtfy.auth === 'Bearer tk_e2e' && testNtfy.body.topic === 'hbq-e2e' && /Notificación de prueba enviada/.test(await page.locator('#notifyStatus').innerText()), `petición ntfy de prueba: ${JSON.stringify(testNtfy)}`);
   await page.screenshot({ path: path.join(OUT, '01b-ajustes.png') });
   await page.fill('#refreshInterval', '1');
   await page.click('#btnSaveSettings');
@@ -421,14 +416,15 @@ async function setCrf(page, value) {
   assert((await page.locator('#queueStateDot').isHidden()), 'indicador oculto al terminar la cola');
   assert((await page.locator('#btnToggleQueue').innerText()).trim() === 'Iniciar', 'botón vuelve a Iniciar');
   assert((await page.locator('#btnStopQueue').isDisabled()), 'detener cola deshabilitado al terminar');
-  await waitFor(async () => {
-    const list = await page.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Completado'));
-    return list.length >= 2 && list.some((n) => /Children Of Men 2006/.test(n.body || '')) && list.some((n) => /Rocky 1976/.test(n.body || ''));
-  }, 'notificaciones del navegador de trabajos completados');
-  const completedNotifications = await page.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Completado'));
-  assert(completedNotifications.length === 2, `dos notificaciones de completado sin duplicados: ${completedNotifications.length}`);
-  for (const notif of completedNotifications) {
-    assert(/Completado correctamente/.test(notif.body) && /KB|MB|GB/.test(notif.body) && notif.options.requireInteraction === false, `notificación de completado: ${JSON.stringify(notif)}`);
+  await waitFor(() => {
+    const list = ntfyRequests.filter((r) => r.body && r.body.title === 'HandBrake Queue · Completado');
+    return list.length >= 2 && list.some((r) => /Children Of Men 2006/.test(r.body.message || '')) && list.some((r) => /Rocky 1976/.test(r.body.message || ''));
+  }, 'notificaciones ntfy de trabajos completados');
+  const completedNtfy = ntfyRequests.filter((r) => r.body && r.body.title === 'HandBrake Queue · Completado');
+  assert(completedNtfy.length === 2, `dos notificaciones de completado sin duplicados: ${completedNtfy.length}`);
+  for (const req of completedNtfy) {
+    assert(req.auth === 'Bearer tk_e2e' && req.body.topic === 'hbq-e2e', `autenticación/topic ntfy: ${JSON.stringify(req)}`);
+    assert(/Completado correctamente/.test(req.body.message) && /KB|MB|GB/.test(req.body.message) && req.body.priority === 3 && req.body.tags.includes('white_check_mark'), `notificación de completado: ${JSON.stringify(req)}`);
   }
   await page.click('#navHistory');
   await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length >= 2, null, { timeout: 5000 });
@@ -493,7 +489,7 @@ async function setCrf(page, value) {
   const noOverflowDetail = await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   assert(noOverflowDetail, 'el detalle móvil no debe desbordar horizontalmente');
   const mfoot = await mobile.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(mfoot) && /v0\.11\.0/.test(mfoot), `footer móvil con versión: ${mfoot}`);
+  assert(/HandBrake Queue/.test(mfoot) && /v0\.12\.0/.test(mfoot), `footer móvil con versión: ${mfoot}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(mfoot), 'footer móvil con versión HandBrakeCLI');
   const storageBadge = await mobile.locator('#storageBadge').innerText();
   assert(/libres/.test(storageBadge), `espacio libre en cabecera móvil: ${storageBadge}`);
@@ -525,6 +521,7 @@ async function setCrf(page, value) {
   // Aborto automático: HandBrakeCLI falla y debe notificarse como fallido
   if (process.env.E2E_SOURCE_DIR) {
     fs.writeFileSync(path.join(process.env.E2E_SOURCE_DIR, 'falla.mkv'), 'fake video');
+    const beforeFail = ntfyRequests.length;
     const failResp = await ctx.request.post(`${BASE}/api/jobs`, { data: { input: 'falla.mkv', crf: 20, denoise: 'off' } });
     assert(failResp.ok(), 'crear trabajo que fallará automáticamente');
     const failJob = (await failResp.json()).job;
@@ -534,17 +531,14 @@ async function setCrf(page, value) {
       const h = await (await ctx.request.get(`${BASE}/api/history`)).json();
       return h.jobs.some((j) => j.id === failJob.id && j.status === 'failed');
     }, 'trabajo fallido automáticamente');
-    const collectFail = async () => [
-      ...(await page.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Fallido'))),
-      ...(await mobile.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Fallido'))),
-    ];
-    await waitFor(async () => (await collectFail()).length > 0, 'notificación del navegador de fallo automático');
-    const failNotifications = await collectFail();
-    assert(failNotifications.length === 1, `notificación de fallo única entre pestañas: ${failNotifications.length}`);
-    assert(/falla\.CRF20\.off\.mkv/.test(failNotifications[0].body || '') && /Fallido/.test(failNotifications[0].body || '') && failNotifications[0].options.requireInteraction === true, `notificación de fallo: ${JSON.stringify(failNotifications[0])}`);
+    await waitFor(() => ntfyRequests.slice(beforeFail).some((r) => r.body && r.body.title === 'HandBrake Queue · Fallido'), 'notificación ntfy de fallo automático');
+    const failNtfy = ntfyRequests.slice(beforeFail).filter((r) => r.body && r.body.title === 'HandBrake Queue · Fallido');
+    assert(failNtfy.length === 1, `notificación de fallo única: ${failNtfy.length}`);
+    assert(/falla\.CRF20\.off\.mkv/.test(failNtfy[0].body.message || '') && /Fallido/.test(failNtfy[0].body.message || '') && failNtfy[0].body.priority === 4 && failNtfy[0].body.tags.includes('warning'), `notificación de fallo: ${JSON.stringify(failNtfy[0])}`);
   }
 
   if (errors.length) throw new Error(`Errores de navegador:\n${errors.join('\n')}`);
   console.log('E2E OK · capturas en', OUT);
   await browser.close();
+  await new Promise((resolve) => ntfyServer.close(resolve));
 })().catch((err) => { console.error(err); process.exit(1) });

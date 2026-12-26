@@ -67,14 +67,14 @@ subtítulos**, conservando siempre los capítulos del original.
 - **Zoom de carátula**: pulsar una carátula abre un lightbox a tamaño grande con su título y año; se cierra con el botón ✕, pulsando el fondo o con `Escape`, sin seleccionar la fila.
 - **Duplicar como nuevo en cola e historial**: disponible en cualquier trabajo de la cola (pendiente, codificando o en pausa) y del historial, tanto desde el detalle como desde el icono ⧉ de las filas pendientes. Crea un pendiente nuevo con la misma entrada, CRF, denoise y pistas, buscando un nombre de salida libre (`(2).mkv`, `(3).mkv`…) sin interrumpir la codificación activa.
 - **Estado actual**: la cabecera de la vista principal se titula «Estado actual» y su línea de estado del trabajo activo muestra porcentaje, tamaño actual del archivo, FPS, media y pendientes, sin repetir el literal «Codificando».
-- **Notificaciones del navegador**: en **Ajustes → Notificaciones del navegador** se activa el aviso y se pide permiso a Chrome. Mientras la pestaña siga abierta, Chrome muestra una notificación del sistema cuando un trabajo se completa o se aborta (fallido, interrumpido o cancelado), con salida, estado, tamaño final o motivo; incluye botón de prueba. Si se sirve por HTTP, Chrome puede exigir HTTPS o una excepción de origen seguro.
+- **Notificaciones push con ntfy**: el servidor envía un aviso a ntfy al completar o abortar un trabajo (completado, fallido, interrumpido o cancelado), aunque cierres la web. En **Ajustes → Notificaciones push (ntfy)** se configura servidor (por defecto `http://192.168.1.17:2586`), topic y token; el token se guarda en `data/secrets.json` (permisos `0600`, fuera de Git) y nunca se devuelve al navegador. Incluye botón de prueba y opción para conservar el token guardado.
 - **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
 - **Progreso con FPS**: la cola y la cabecera del detalle muestran porcentaje, FPS actuales, media y ETA.
 - **Confirmación de cancelación**: tanto la X de la fila como el botón Cancelar del detalle abren un diálogo de confirmación.
 - **Sin desbordamientos horizontales** con nombres de archivo largos en móvil.
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.11.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.12.0` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
@@ -89,6 +89,8 @@ Navegador (HTML + CSS + JS sin build)
 handbrake-queue (Node 26, un contenedor, :30527)
    ├── data/queue.json + data/history.json   (escritura atómica)
    ├── data/settings.json                    (intervalo de refresco, 10 s por defecto)
+   ├── data/notifications.json               (URL, topic y activación de ntfy)
+   ├── data/secrets.json                     (claves TMDB y token ntfy, 0600)
    ├── data/logs/<job>.log                   (Activity Log)
    ├── data/cache/meta/*.json                (título escaneado)
    └── HandBrakeCLI 1.12.0 + libs (Flatpak oficial autocontenido)
@@ -118,6 +120,7 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 - `lib/scan.js`: normalización de metadatos del título.
 - `lib/tracks.js`: selección por defecto y validación de pistas de audio/subtítulos.
 - `lib/posters.js`: identificación de película/serie, búsqueda TMDB, descarga y caché de carátulas.
+- `lib/notify.js`: configuración de ntfy y envío de notificaciones al finalizar o abortar trabajos.
 - `lib/summary.js`: resumen efectivo y estadísticas para la interfaz.
 - `public/`: SPA móvil (sin paso de compilación).
 - `presets/handbrake-preset.json`: preset original (sin modificar).
@@ -167,6 +170,9 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 | `DELETE` | `/api/history/:id` | Elimina registro y log (nunca el MKV) |
 | `GET` | `/api/settings` | Ajustes persistentes (intervalo de refresco de la interfaz) |
 | `PUT` | `/api/settings` | Guarda ajustes (`{ refreshIntervalSeconds: 1..300 }`) |
+| `GET` | `/api/notifications` | Configuración pública de ntfy (`enabled`, `url`, `topic`, `hasToken`) |
+| `PUT` | `/api/notifications` | Guarda configuración de ntfy; `token` opcional se escribe en `secrets.json` |
+| `POST` | `/api/notifications/test` | Envía una notificación de prueba al ntfy configurado |
 | `GET` | `/api/handbrake/latest` | Consulta la última release de HandBrake en GitHub |
 
 ## Actualizar HandBrakeCLI
@@ -227,8 +233,11 @@ Variables de entorno útiles:
 | `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
 | `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
 | `FFPROBE_PATH` | `$BIN_DIR/ffprobe` | ffprobe para contar elementos de subtítulos |
-| `VERSION` | `0.11.0` | Versión de la app (compose) |
+| `VERSION` | `0.12.0` | Versión de la app (compose) |
 | `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
+| `NTFY_URL` | `http://192.168.1.17:2586` | Servidor ntfy por defecto (se puede cambiar en Ajustes) |
+| `NTFY_TOPIC` | `handbrake-queue` | Topic ntfy por defecto |
+| `NTFY_TOKEN` | — | Token ntfy por entorno (alternativa a guardarlo en Ajustes) |
 
 ## Despliegue
 

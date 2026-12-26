@@ -439,7 +439,9 @@ input[type="range"] { accent-color: var(--accent); }
 .settings-card { min-height: 220px; }
 .settings-card.wide { grid-column: 1 / -1; min-height: 0; }
 .checkline { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-soft); cursor: pointer; margin-bottom: 12px; }
+.notify-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
 .checkline input { width: 16px; height: 16px; accent-color: var(--accent); flex: 0 0 auto; }
+#notifyForm .field { margin-bottom: 10px; }
 #notifyStatus { margin: 0 0 4px; overflow-wrap: anywhere; }
 .settings-body { padding: 14px 16px 18px; }
 .settings-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
@@ -547,6 +549,7 @@ body.lightbox-open { overflow: hidden; }
   .mobile-back { display: inline-flex !important; }
   .tab-panel.two-col { grid-template-columns: 1fr; }
   .settings-grid { grid-template-columns: 1fr; }
+  .notify-grid { grid-template-columns: 1fr; }
   .detail { min-height: 0; }
   .stats-grid { grid-template-columns: 112px minmax(0, 1fr); }
   .denoise-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
