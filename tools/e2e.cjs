@@ -19,6 +19,15 @@ function assert(cond, msg) {
   if (!cond) throw new Error(`ASSERT: ${msg}`);
 }
 
+async function waitFor(fn, label, timeout = 6000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    if (await fn()) return;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  throw new Error(`timeout esperando ${label}`);
+}
+
 async function setCrf(page, value) {
   await page.locator('#crfRange').evaluate((el, v) => {
     el.value = String(v);
@@ -30,6 +39,27 @@ async function setCrf(page, value) {
 (async () => {
   const browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'es-ES' });
+  await ctx.addInitScript(() => {
+    window.__notifications = [];
+    class FakeNotification {
+      static permission = 'default';
+      static requestPermission(callback) {
+        FakeNotification.permission = 'granted';
+        if (typeof callback === 'function') callback('granted');
+        return Promise.resolve('granted');
+      }
+      constructor(title, options = {}) {
+        this.title = title;
+        this.body = options.body || '';
+        this.tag = options.tag || '';
+        this.options = options;
+        this.onclick = null;
+        window.__notifications.push({ title, body: this.body, tag: this.tag, options });
+      }
+      close() {}
+    }
+    Object.defineProperty(window, 'Notification', { value: FakeNotification, configurable: true, writable: true });
+  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
@@ -61,6 +91,23 @@ async function setCrf(page, value) {
   await page.waitForSelector('#viewSettings:not([hidden])');
   assert((await page.inputValue('#refreshInterval')) === '10', 'intervalo por defecto 10 s');
   assert(/por defecto:\s*10\s*s/i.test(await page.locator('#viewSettings').innerText()), 'default 10 s en ajustes');
+  assert(await page.isChecked('#notifyEnabled'), 'notificaciones activadas por defecto');
+  assert(/Avisos activados/.test(await page.locator('#notifyStatus').innerText()), 'avisos activados por defecto');
+  assert(/Permiso sin conceder/.test(await page.locator('#notifyStatus').innerText()), 'permiso pendiente al inicio');
+  assert(await page.locator('#btnTestNotify').isDisabled(), 'probar deshabilitado sin permiso');
+  await page.click('#btnNotifyPermission');
+  await page.waitForFunction(() => /Permiso concedido/.test(document.querySelector('#notifyStatus')?.textContent || ''));
+  assert(!(await page.locator('#btnTestNotify').isDisabled()), 'probar habilitado tras conceder permiso');
+  await page.click('#btnTestNotify');
+  await page.waitForFunction(() => (window.__notifications || []).some((n) => /Notificación de prueba/.test(n.body || '')));
+  const testNotification = await page.evaluate(() => window.__notifications.find((n) => /Notificación de prueba/.test(n.body || '')));
+  assert(testNotification.title === 'HandBrake Queue' && testNotification.body === 'Notificación de prueba', `notificación de prueba: ${JSON.stringify(testNotification)}`);
+  await page.uncheck('#notifyEnabled');
+  await page.waitForFunction(() => /Avisos desactivados/.test(document.querySelector('#notifyStatus')?.textContent || ''));
+  const disabledNotify = await page.evaluate(() => JSON.parse(localStorage.getItem('hbq.browserNotify.v1') || 'null'));
+  assert(disabledNotify && disabledNotify.enabled === false, 'preferencia de avisos desactivada guardada');
+  await page.check('#notifyEnabled');
+  await page.waitForFunction(() => /Avisos activados/.test(document.querySelector('#notifyStatus')?.textContent || ''));
   await page.screenshot({ path: path.join(OUT, '01b-ajustes.png') });
   await page.fill('#refreshInterval', '1');
   await page.click('#btnSaveSettings');
@@ -374,6 +421,15 @@ async function setCrf(page, value) {
   assert((await page.locator('#queueStateDot').isHidden()), 'indicador oculto al terminar la cola');
   assert((await page.locator('#btnToggleQueue').innerText()).trim() === 'Iniciar', 'botón vuelve a Iniciar');
   assert((await page.locator('#btnStopQueue').isDisabled()), 'detener cola deshabilitado al terminar');
+  await waitFor(async () => {
+    const list = await page.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Completado'));
+    return list.length >= 2 && list.some((n) => /Children Of Men 2006/.test(n.body || '')) && list.some((n) => /Rocky 1976/.test(n.body || ''));
+  }, 'notificaciones del navegador de trabajos completados');
+  const completedNotifications = await page.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Completado'));
+  assert(completedNotifications.length === 2, `dos notificaciones de completado sin duplicados: ${completedNotifications.length}`);
+  for (const notif of completedNotifications) {
+    assert(/Completado correctamente/.test(notif.body) && /KB|MB|GB/.test(notif.body) && notif.options.requireInteraction === false, `notificación de completado: ${JSON.stringify(notif)}`);
+  }
   await page.click('#navHistory');
   await page.waitForFunction(() => document.querySelectorAll('#historyList .job-row').length >= 2, null, { timeout: 5000 });
   if (process.env.EXPECT_POSTERS === '1') {
@@ -466,7 +522,29 @@ async function setCrf(page, value) {
     await ctx.request.delete(`${BASE}/api/jobs/${j.id}`);
   }
 
+  // Aborto automático: HandBrakeCLI falla y debe notificarse como fallido
+  if (process.env.E2E_SOURCE_DIR) {
+    fs.writeFileSync(path.join(process.env.E2E_SOURCE_DIR, 'falla.mkv'), 'fake video');
+    const failResp = await ctx.request.post(`${BASE}/api/jobs`, { data: { input: 'falla.mkv', crf: 20, denoise: 'off' } });
+    assert(failResp.ok(), 'crear trabajo que fallará automáticamente');
+    const failJob = (await failResp.json()).job;
+    const startFail = await ctx.request.post(`${BASE}/api/queue/start`);
+    assert(startFail.ok(), 'iniciar cola para trabajo que falla');
+    await waitFor(async () => {
+      const h = await (await ctx.request.get(`${BASE}/api/history`)).json();
+      return h.jobs.some((j) => j.id === failJob.id && j.status === 'failed');
+    }, 'trabajo fallido automáticamente');
+    const collectFail = async () => [
+      ...(await page.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Fallido'))),
+      ...(await mobile.evaluate(() => (window.__notifications || []).filter((n) => n.title === 'HandBrake Queue · Fallido'))),
+    ];
+    await waitFor(async () => (await collectFail()).length > 0, 'notificación del navegador de fallo automático');
+    const failNotifications = await collectFail();
+    assert(failNotifications.length === 1, `notificación de fallo única entre pestañas: ${failNotifications.length}`);
+    assert(/falla\.CRF20\.off\.mkv/.test(failNotifications[0].body || '') && /Fallido/.test(failNotifications[0].body || '') && failNotifications[0].options.requireInteraction === true, `notificación de fallo: ${JSON.stringify(failNotifications[0])}`);
+  }
+
   if (errors.length) throw new Error(`Errores de navegador:\n${errors.join('\n')}`);
   console.log('E2E OK · capturas en', OUT);
   await browser.close();
-})().catch((err) => { console.error(err); process.exit(1); });
+})().catch((err) => { console.error(err); process.exit(1) });

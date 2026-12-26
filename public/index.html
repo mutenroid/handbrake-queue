@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f172a">
   <title>HandBrake Queue</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <link rel="stylesheet" href="/styles.css?v=0.11.0">
+  <link rel="stylesheet" href="/styles.css?v=0.11.0-ui2">
 </head>
 <body>
   <div class="app">
@@ -121,7 +121,7 @@
         <div class="view-head">
           <div>
             <h2>Ajustes</h2>
-            <p class="muted">Preferencias de refresco de la interfaz y datos de HandBrakeCLI</p>
+            <p class="muted">Preferencias de refresco, notificaciones y datos de HandBrakeCLI</p>
           </div>
         </div>
         <div class="settings-grid">
@@ -172,6 +172,21 @@
                 <button type="button" class="btn btn-small" id="btnCheckUpdate">Comprobar última versión de HandBrake</button>
                 <span class="muted" id="updateCheckResult"></span>
               </div>
+            </div>
+          </div>
+          <div class="pane settings-card wide">
+            <div class="pane-head">Notificaciones del navegador</div>
+            <div class="settings-body">
+              <label class="checkline" for="notifyEnabled">
+                <input type="checkbox" id="notifyEnabled">
+                <span>Avisar cuando un trabajo termine o se aborte</span>
+              </label>
+              <p class="hint" id="notifyStatus"></p>
+              <div class="settings-actions">
+                <button type="button" class="btn btn-primary" id="btnNotifyPermission">Permitir notificaciones</button>
+                <button type="button" class="btn btn-ghost" id="btnTestNotify">Enviar prueba</button>
+              </div>
+              <p class="hint">Chrome mostrará la notificación del sistema aunque esté en segundo plano mientras la pestaña de HandBrake Queue siga abierta. Si el sitio se sirve por HTTP, Chrome puede exigir HTTPS o una excepción de origen seguro.</p>
             </div>
           </div>
         </div>
@@ -318,6 +333,6 @@
   </div>
 
   <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
-  <script src="/app.js?v=0.11.0-ui1"></script>
+  <script src="/app.js?v=0.11.0-ui3"></script>
 </body>
 </html>
