@@ -52,6 +52,7 @@ async function setCrf(page, value) {
   assert(/HandBrake Queue/.test(footer) && /v0\.11\.0/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   assert(/libres/.test(await page.locator('#storageBadge').innerText()), 'espacio libre visible donde estaba la versión');
+  assert((await page.locator('#viewQueue h2').innerText()).trim() === 'Estado actual', 'cabecera principal renombrada a Estado actual');
   assert((await page.locator('#btnStopQueue').isDisabled()), 'detener cola deshabilitado sin actividad');
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
@@ -287,6 +288,14 @@ async function setCrf(page, value) {
   await page.waitForFunction(() => /codificando/i.test(document.querySelector('#queueDetail')?.innerText || ''), null, { timeout: 6000 });
   await page.waitForFunction(() => /fps/.test(document.querySelector('#queueList .progress-line')?.innerText || '') && /media/.test(document.querySelector('#queueList .progress-line')?.innerText || ''), null, { timeout: 6000 });
   await page.waitForFunction(() => /Codificando/.test(document.querySelector('#queueStateText')?.textContent || '') && !document.querySelector('#queueStateDot')?.hidden);
+  await page.waitForFunction(() => {
+    const t = document.querySelector('#queueSubtitle')?.textContent || '';
+    return /\d+\.\d{2} (KB|MB|GB|TB)/.test(t) && /%/.test(t) && /fps/.test(t) && /pendiente/.test(t);
+  }, null, { timeout: 6000 });
+  const qSubText = await page.locator('#queueSubtitle').innerText();
+  assert(!/Codificando/i.test(qSubText), `el estado general no debe repetir Codificando: ${qSubText}`);
+  assert(/\d+\.\d{2} (KB|MB|GB|TB)/.test(qSubText), `el estado general debe mostrar el tamaño actual: ${qSubText}`);
+  assert(/\d+\.\d+ %/.test(qSubText) && /fps/.test(qSubText) && /media/.test(qSubText), `el estado general conserva progreso y fps: ${qSubText}`);
   assert((await page.locator('#btnToggleQueue').innerText()).trim() === 'Pausar', 'botón cola debe pasar a Pausar');
   assert((await page.locator('#btnStopQueue').innerText()).trim() === 'Detener', 'botón detener sin la palabra cola');
   assert(!(await page.locator('#btnStopQueue').isDisabled()), 'detener cola habilitado durante codificación');

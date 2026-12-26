@@ -325,9 +325,16 @@
     const qSub = $('queueSubtitle');
     if (active) {
       const pr = active.progress || {};
+      const stats = active.stats || {};
       const pct = Number.isFinite(Number(pr.percent)) ? `${Number(pr.percent).toFixed(2)} %` : 'en curso';
+      const size = stats.finalSize != null ? stats.finalSize : stats.fileSize;
+      const sizeText = Number.isFinite(Number(size)) ? formatBytes(size) : '';
       const fps = fpsSummary(pr);
-      qSub.textContent = `${active.output} · ${statusLabel(active.status)} · ${pct}${fps ? ` · ${fps}` : ''}${pendingCount ? ` · ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}` : ''}`;
+      const parts = [active.output, pct];
+      if (sizeText) parts.push(sizeText);
+      if (fps) parts.push(fps);
+      if (pendingCount) parts.push(`${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}`);
+      qSub.textContent = parts.join(' · ');
     } else if (pendingCount > 0) {
       qSub.textContent = `${pendingCount} trabajo${pendingCount === 1 ? '' : 's'} pendiente${pendingCount === 1 ? '' : 's'} · la cola no arranca hasta pulsar «Iniciar»`;
     } else {

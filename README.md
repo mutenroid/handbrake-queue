@@ -66,6 +66,7 @@ subtítulos**, conservando siempre los capítulos del original.
   - caché en `data/posters.json` (negativas 7 días) y consultas serializadas.
 - **Zoom de carátula**: pulsar una carátula abre un lightbox a tamaño grande con su título y año; se cierra con el botón ✕, pulsando el fondo o con `Escape`, sin seleccionar la fila.
 - **Duplicar como nuevo en cola e historial**: disponible en cualquier trabajo de la cola (pendiente, codificando o en pausa) y del historial, tanto desde el detalle como desde el icono ⧉ de las filas pendientes. Crea un pendiente nuevo con la misma entrada, CRF, denoise y pistas, buscando un nombre de salida libre (`(2).mkv`, `(3).mkv`…) sin interrumpir la codificación activa.
+- **Estado actual**: la cabecera de la vista principal se titula «Estado actual» y su línea de estado del trabajo activo muestra porcentaje, tamaño actual del archivo, FPS, media y pendientes, sin repetir el literal «Codificando».
 - **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
 - **Progreso con FPS**: la cola y la cabecera del detalle muestran porcentaje, FPS actuales, media y ETA.
 - **Confirmación de cancelación**: tanto la X de la fila como el botón Cancelar del detalle abren un diálogo de confirmación.
