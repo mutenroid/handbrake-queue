@@ -240,6 +240,47 @@ async function setCrf(page, value) {
   await page.waitForFunction(() => /Children Of Men 2006 2160p\.CRF21\.light\.mkv/.test(document.querySelector('#queueDetail')?.innerText || ''));
   await page.waitForFunction(() => /SDH/.test(document.querySelector('#queueDetail')?.innerText || '') && !/Forzados/.test(document.querySelector('#queueDetail')?.innerText || ''));
 
+  // Duplicar un trabajo pendiente (sin codificar) desde el detalle y desde la fila
+  const pendingState = await (await ctx.request.get(`${BASE}/api/state`)).json();
+  const pendingOriginal = pendingState.queue.find((j) => j.output === 'Children Of Men 2006 2160p.CRF21.light.mkv');
+  assert(pendingOriginal && pendingOriginal.status === 'pending', 'trabajo pendiente original antes de duplicar');
+  assert((await page.locator('#queueDetail [data-action="duplicate"]').count()) === 1, 'el detalle pendiente ofrece Duplicar como nuevo');
+  await page.click('#queueDetail [data-action="duplicate"]');
+  await page.waitForFunction(() => /Children Of Men 2006 2160p\.CRF21\.light \(2\)\.mkv/.test(document.querySelector('#queueList')?.innerText || ''), null, { timeout: 8000 });
+  let dupState = await (await ctx.request.get(`${BASE}/api/state`)).json();
+  const pendingAfterDup = dupState.queue.find((j) => j.id === pendingOriginal.id);
+  const pendingDup = dupState.queue.find((j) => j.output === 'Children Of Men 2006 2160p.CRF21.light (2).mkv');
+  assert(pendingAfterDup && pendingAfterDup.status === 'pending', 'el pendiente original sigue pendiente');
+  assert(pendingDup && pendingDup.status === 'pending' && pendingDup.crf === 21 && pendingDup.denoise === 'light', 'el duplicado pendiente conserva CRF y denoise');
+  assert(JSON.stringify(pendingDup.audioTracks) === JSON.stringify(pendingOriginal.audioTracks) && JSON.stringify(pendingDup.subtitleTracks) === JSON.stringify(pendingOriginal.subtitleTracks), 'el duplicado pendiente conserva las pistas');
+  assert((await page.locator('#queueDetail .detail').getAttribute('data-detail-id')) === pendingDup.id, 'el duplicado pendiente queda seleccionado');
+
+  // Duplicar de nuevo un duplicado continúa la numeración (3) en vez de anidar (2)
+  await page.click('#queueDetail [data-action="duplicate"]');
+  await page.waitForFunction(() => /Children Of Men 2006 2160p\.CRF21\.light \(3\)\.mkv/.test(document.querySelector('#queueList')?.innerText || ''), null, { timeout: 8000 });
+  dupState = await (await ctx.request.get(`${BASE}/api/state`)).json();
+  const pendingDup3 = dupState.queue.find((j) => j.output === 'Children Of Men 2006 2160p.CRF21.light (3).mkv');
+  assert(pendingDup3 && pendingDup3.status === 'pending', 'segundo duplicado pendiente usa (3).mkv');
+
+  // Botón ⧉ de duplicar en la fila de otro trabajo pendiente
+  await page.locator('#queueList .job-row', { hasText: 'Rocky 1976' }).locator('[data-action="duplicate"]').click();
+  await page.waitForFunction(() => /Rocky 1976 2160p\.CRF20\.off \(2\)\.mkv/.test(document.querySelector('#queueList')?.innerText || ''), null, { timeout: 8000 });
+  dupState = await (await ctx.request.get(`${BASE}/api/state`)).json();
+  const rockyOrig = dupState.queue.find((j) => j.output === 'Rocky 1976 2160p.CRF20.off.mkv');
+  const rockyDup = dupState.queue.find((j) => j.output === 'Rocky 1976 2160p.CRF20.off (2).mkv');
+  assert(rockyOrig && rockyOrig.status === 'pending', 'Rocky original sigue pendiente');
+  assert(rockyDup && rockyDup.status === 'pending' && rockyDup.denoise === 'off', 'duplicar desde la fila conserva los ajustes');
+
+  // Limpiar los duplicados de prueba y dejar solo los dos trabajos originales
+  for (const job of [pendingDup, pendingDup3, rockyDup]) {
+    const del = await ctx.request.delete(`${BASE}/api/jobs/${job.id}`);
+    assert(del.ok(), `eliminar duplicado de prueba ${job.id}: ${del.status()}`);
+  }
+  await page.waitForFunction((ids) => ids.every((id) => !document.querySelector(`#queueList .job-row[data-id="${id}"]`)), [pendingDup.id, pendingDup3.id, rockyDup.id], { timeout: 6000 });
+  await page.waitForFunction(() => document.querySelectorAll('#queueList .job-row').length === 2, null, { timeout: 6000 });
+  await page.locator('#queueList .job-row', { hasText: 'Children Of Men' }).click();
+  await page.waitForFunction(() => /Constant Quality 21 \(RF\)/.test(document.querySelector('#queueDetail')?.innerText || ''));
+
   // Iniciar cola: manual (botón único Iniciar/Pausar/Reanudar)
   assert((await page.locator('#btnToggleQueue').innerText()).trim() === 'Iniciar', 'botón cola debe iniciar');
   await page.click('#btnToggleQueue');

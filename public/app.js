@@ -377,9 +377,10 @@
     const pIndex = pendingList.findIndex((j) => j.id === job.id);
     let actions = '';
     if (isPending) {
-      actions += `<button class="icon-btn" data-action="move-up" data-id="${esc(job.id)}" title="Subir" ${pIndex <= 0 ? 'disabled' : ''}>↑</button>`;
-      actions += `<button class="icon-btn" data-action="move-down" data-id="${esc(job.id)}" title="Bajar" ${pIndex < 0 || pIndex >= pendingList.length - 1 ? 'disabled' : ''}>↓</button>`;
-      actions += `<button class="icon-btn" data-action="remove" data-id="${esc(job.id)}" title="Quitar de la cola">✕</button>`;
+      actions += `<button class="icon-btn" data-action="move-up" data-id="${esc(job.id)}" title="Subir" aria-label="Subir" ${pIndex <= 0 ? 'disabled' : ''}>↑</button>`;
+      actions += `<button class="icon-btn" data-action="move-down" data-id="${esc(job.id)}" title="Bajar" aria-label="Bajar" ${pIndex < 0 || pIndex >= pendingList.length - 1 ? 'disabled' : ''}>↓</button>`;
+      actions += `<button class="icon-btn" data-action="duplicate" data-id="${esc(job.id)}" title="Duplicar como nuevo" aria-label="Duplicar como nuevo">⧉</button>`;
+      actions += `<button class="icon-btn" data-action="remove" data-id="${esc(job.id)}" title="Quitar de la cola" aria-label="Quitar de la cola">✕</button>`;
     }
     const showProgress = ['running', 'paused', 'completed', 'failed'].includes(job.status);
     return `
@@ -728,13 +729,12 @@
     let actions = '<button class="btn btn-small btn-ghost mobile-back" data-action="back">← Volver</button>';
     if (isPending) {
       actions += `<button class="btn btn-small" data-action="edit" data-id="${esc(job.id)}">Editar</button>`;
+    }
+    actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
+    if (isPending) {
       actions += `<button class="btn btn-small btn-danger" data-action="remove" data-id="${esc(job.id)}">Quitar de la cola</button>`;
     }
-    if (location !== 'history' && (status === 'running' || status === 'paused')) {
-      actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
-    }
     if (location === 'history') {
-      actions += `<button class="btn btn-small btn-primary" data-action="duplicate" data-id="${esc(job.id)}">Duplicar como nuevo</button>`;
       actions += `<button class="btn btn-small btn-danger" data-action="delete-history" data-id="${esc(job.id)}">Eliminar del historial</button>`;
     }
     const overrides = (s.preset && s.preset.overrides) || [];
@@ -1005,7 +1005,7 @@
     const dir = slash >= 0 ? text.slice(0, slash) : '';
     const base = slash >= 0 ? text.slice(slash + 1) : text;
     const dot = base.lastIndexOf('.');
-    const stem = dot > 0 ? base.slice(0, dot) : base;
+    const stem = (dot > 0 ? base.slice(0, dot) : base).replace(/ \(\d+\)$/, '');
     const ext = dot > 0 ? base.slice(dot) : '.mkv';
     return `${dir ? `${dir}/` : ''}${stem} (${n})${ext}`;
   }
