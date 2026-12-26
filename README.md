@@ -72,7 +72,7 @@ subtítulos**, conservando siempre los capítulos del original.
 - **Sin desbordamientos horizontales** con nombres de archivo largos en móvil.
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.10.0` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.11.0` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
@@ -225,7 +225,7 @@ Variables de entorno útiles:
 | `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
 | `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
 | `FFPROBE_PATH` | `$BIN_DIR/ffprobe` | ffprobe para contar elementos de subtítulos |
-| `VERSION` | `0.10.0` | Versión de la app (compose) |
+| `VERSION` | `0.11.0` | Versión de la app (compose) |
 | `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
 
 ## Despliegue
