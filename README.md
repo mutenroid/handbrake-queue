@@ -66,6 +66,7 @@ subtítulos**, conservando siempre los capítulos del original.
   - caché en `data/posters.json` (negativas 7 días) y consultas serializadas.
 - **Zoom de carátula**: pulsar una carátula abre un lightbox a tamaño grande con su título y año; se cierra con el botón ✕, pulsando el fondo o con `Escape`, sin seleccionar la fila.
 - **Duplicar como nuevo en cola e historial**: disponible en cualquier trabajo de la cola (pendiente, codificando o en pausa) y del historial, tanto desde el detalle como desde el icono ⧉ de las filas pendientes. Crea un pendiente nuevo con la misma entrada, CRF, denoise y pistas, buscando un nombre de salida libre (`(2).mkv`, `(3).mkv`…) sin interrumpir la codificación activa.
+- **Menú de apps del NAS**: el icono superior izquierdo abre el mismo selector flotante que HandBrake Monitor, con favicon e icono de cada app del NAS en rejilla de 3 columnas; al pulsar una app se abre en la misma ventana. Usa `/api/apps` (NasHub con caché de 60 s) y `public/nas-apps.json` como respaldo estático.
 - **Estado actual**: la cabecera de la vista principal se titula «Estado actual» y su línea de estado del trabajo activo muestra porcentaje, tamaño actual del archivo, FPS, media y pendientes, sin repetir el literal «Codificando».
 - **Notificaciones push con ntfy**: el servidor envía un aviso a ntfy al completar o abortar un trabajo (completado, fallido, interrumpido o cancelado), aunque cierres la web. En **Ajustes → Notificaciones** solo hay una casilla para activar o desactivar los avisos; el servidor (`data/notifications.json`: URL y topic) y el token opcional (`data/secrets.json`, permisos `0600`, fuera de Git) se configuran internamente o mediante `NTFY_URL`, `NTFY_TOPIC` y `NTFY_TOKEN`.
 - **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
@@ -150,6 +151,7 @@ varias líneas; el lector de bloques equilibra llaves para extraer `Progress`,
 |---|---|---|
 | `GET` | `/api/health` | Estado, versión de la app y de HandBrakeCLI |
 | `GET` | `/api/config` | Preset, defaults, opciones y etiquetas de rutas |
+| `GET` | `/api/apps` | Apps del NAS desde NasHub para el selector de la cabecera |
 | `GET` | `/api/state` | Cola, trabajo activo, contadores y estado de la cola |
 | `GET` | `/api/files?path=&sort=name|mtime&order=asc|desc` | Listado ordenable de carpetas/vídeos de `/media/4K` |
 | `POST` | `/api/scan` | Escanea un archivo (`force: true` fuerza rescanneo) y devuelve título, pistas y selección por defecto |

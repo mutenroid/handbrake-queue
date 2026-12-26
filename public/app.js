@@ -27,6 +27,9 @@
   let settingsDefaults = { refreshIntervalSeconds: 10 };
   let settingsLimits = { refreshIntervalSeconds: { min: 1, max: 300 } };
   let notifyEnabled = true;
+  let nasApps = [];
+  let nasAppsLoaded = false;
+  let appMenuOpen = false;
   let lightboxOpen = false;
   let lightboxTrigger = null;
 
@@ -278,6 +281,79 @@
 
   function selectedJob() {
     return view === 'history' ? selectedHistoryJob() : selectedQueueJob();
+  }
+
+  // ------------------------------------------------------------------ selector de apps del NAS
+  const APP_COLOR_STOPS = {
+    blue: ['#4c8dff', '#1d4ed8'], teal: ['#2dd4bf', '#0f766e'], violet: ['#a78bfa', '#6d28d9'],
+    amber: ['#fbbf24', '#b45309'], emerald: ['#34d399', '#047857'], rose: ['#fb7185', '#be123c'],
+  };
+
+  function appFallbackHtml(app) {
+    const stops = APP_COLOR_STOPS[app.color] || APP_COLOR_STOPS.blue;
+    const letter = String(app.name || app.id || '?').trim().charAt(0).toUpperCase() || '?';
+    return `<span class="appmenu__img appmenu__fallback" style="background:linear-gradient(135deg,${stops[0]},${stops[1]})" aria-hidden="true">${esc(letter)}</span>`;
+  }
+
+  function renderAppMenu() {
+    const menu = $('appMenu');
+    if (!menu) return;
+    if (!nasAppsLoaded) {
+      menu.innerHTML = '<span class="appmenu__empty">Cargando apps…</span>';
+      return;
+    }
+    if (!nasApps.length) {
+      menu.innerHTML = '<span class="appmenu__empty">Sin apps</span>';
+      return;
+    }
+    menu.innerHTML = nasApps.map((app) => {
+      const name = esc(app.name || app.id || 'Aplicación');
+      const icon = app.favicon
+        ? `<img class="appmenu__img" src="${esc(app.favicon)}" alt="" width="40" height="40">`
+        : appFallbackHtml(app);
+      return `<button type="button" role="menuitem" class="appmenu__item" data-app-port="${esc(app.port)}" data-app-path="${esc(app.openPath || '/')}" aria-label="${name}" title="${name}">${icon}</button>`;
+    }).join('');
+  }
+
+  async function loadNasApps() {
+    if (nasAppsLoaded) return nasApps;
+    if (config && config.nasApps) {
+      try {
+        const res = await fetch('/api/apps', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.apps)) {
+            nasApps = data.apps;
+            nasAppsLoaded = true;
+            renderAppMenu();
+            return nasApps;
+          }
+        }
+      } catch { /* usar instantánea local */ }
+    }
+    try {
+      const res = await fetch('/nas-apps.json', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        nasApps = Array.isArray(data.apps) ? data.apps : [];
+      }
+    } catch { /* ignore */ }
+    nasAppsLoaded = true;
+    renderAppMenu();
+    return nasApps;
+  }
+
+  function setAppMenu(open) {
+    appMenuOpen = Boolean(open);
+    const menu = $('appMenu');
+    const btn = $('appSwitcherBtn');
+    if (!menu || !btn) return;
+    menu.hidden = !appMenuOpen;
+    btn.setAttribute('aria-expanded', appMenuOpen ? 'true' : 'false');
+    if (appMenuOpen) {
+      renderAppMenu();
+      if (!nasAppsLoaded) void loadNasApps();
+    }
   }
 
   // ------------------------------------------------------------------ cabecera
@@ -1705,6 +1781,27 @@
     $('navQueue').addEventListener('click', () => switchView('queue'));
     $('navHistory').addEventListener('click', () => switchView('history'));
     $('navSettings').addEventListener('click', () => switchView('settings'));
+
+    $('appSwitcherBtn').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      setAppMenu(!appMenuOpen);
+    });
+    $('appMenu').addEventListener('click', (ev) => {
+      const item = ev.target.closest('[data-app-port]');
+      if (!item) return;
+      const port = Number(item.dataset.appPort);
+      if (!Number.isInteger(port)) return;
+      const openPath = item.dataset.appPath || '/';
+      setAppMenu(false);
+      window.location.assign(`${window.location.protocol}//${window.location.hostname}:${port}${openPath}`);
+    });
+    document.addEventListener('mousedown', (ev) => {
+      if (appMenuOpen && !ev.target.closest('#appSwitcher')) setAppMenu(false);
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && appMenuOpen) setAppMenu(false);
+    });
+    void loadNasApps();
 
     $('refreshInterval').addEventListener('input', () => {
       const n = Number($('refreshInterval').value);

@@ -48,6 +48,12 @@ const CACHE_DIR = path.join(DATA_DIR, 'cache');
 const META_CACHE_DIR = path.join(CACHE_DIR, 'meta');
 const SUBCOUNT_CACHE_DIR = path.join(CACHE_DIR, 'subcounts');
 const TMP_DIR = path.join(DATA_DIR, 'tmp');
+const NASHUB_URL = process.env.NASHUB_URL || 'http://192.168.1.17:30500';
+const APPS_TTL = 60_000;
+const EXCLUDED_APPS = new Set(['handbrake-queue', 'opencode-billing']);
+let appsCache = { at: 0, data: null };
+const faviconCache = new Map();
+const FAVICON_TTL = 600_000;
 
 function readFirstLine(file) {
   try {
@@ -255,6 +261,7 @@ function configPayload() {
     ],
     crf: { min: 15, max: 25, step: 1, default: PRESET.defaultCrf },
     limits: { maxNameBytes: 240 },
+    nasApps: true,
     settings: { ...settings },
     settingsDefaults: { ...DEFAULT_SETTINGS },
     settingsLimits: SETTINGS_LIMITS,
@@ -588,6 +595,64 @@ async function servePoster(req, res, url) {
   res.writeHead(200, headers);
   if (req.method === 'HEAD') { res.end(); return; }
   fs.createReadStream(info.file).pipe(res);
+}
+
+// ------------------------------------------------------- selector de apps del NAS
+async function fetchAppFavicon(port, openPath) {
+  const hit = faviconCache.get(port);
+  if (hit && Date.now() - hit.at < FAVICON_TTL) return hit.data;
+  let data = null;
+  try {
+    const host = new URL(NASHUB_URL).hostname;
+    const origin = `http://${host}:${port}`;
+    const res = await fetch(`${origin}${openPath || '/'}`, { signal: AbortSignal.timeout(4000) });
+    if (res.ok) {
+      const html = (await res.text()).slice(0, 30000);
+      const link = html.match(/<link[^>]+rel=["'][^"']*\bicon\b[^"']*["'][^>]*>/i);
+      const hrefMatch = link && link[0].match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const href = hrefMatch && (hrefMatch[1] ?? hrefMatch[2]);
+      if (href && href.startsWith('data:')) {
+        data = href;
+      } else if (href) {
+        const iconRes = await fetch(new URL(href, `${origin}/`).toString(), {
+          signal: AbortSignal.timeout(4000),
+        });
+        if (iconRes.ok) {
+          const buf = Buffer.from(await iconRes.arrayBuffer());
+          if (buf.length > 0 && buf.length <= 256 * 1024) {
+            const type = (iconRes.headers.get('content-type') || 'image/png').split(';')[0];
+            data = `data:${type};base64,${buf.toString('base64')}`;
+          }
+        }
+      }
+    }
+  } catch {
+    data = null;
+  }
+  faviconCache.set(port, { at: Date.now(), data });
+  return data;
+}
+
+async function nasApps() {
+  if (appsCache.data && Date.now() - appsCache.at < APPS_TTL) return appsCache.data;
+  const res = await fetch(`${NASHUB_URL}/api/v1/status`, { signal: AbortSignal.timeout(4000) });
+  if (!res.ok) throw new Error(`NasHub ${res.status}`);
+  const data = await res.json();
+  const apps = await Promise.all(
+    (data.apps || [])
+      .filter((a) => !EXCLUDED_APPS.has(a.id))
+      .map(async (a) => ({
+        id: a.id,
+        name: a.name,
+        port: a.port,
+        openPath: a.openPath || '/',
+        icon: a.icon || 'server',
+        color: a.color || 'blue',
+        favicon: await fetchAppFavicon(a.port, a.openPath || '/'),
+      })),
+  );
+  appsCache = { at: Date.now(), data: apps };
+  return apps;
 }
 
 // ------------------------------------------------------- recuento de subtítulos
@@ -1424,6 +1489,16 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/config' && method === 'GET') {
     json(res, 200, configPayload());
+    return;
+  }
+
+  if (p === '/api/apps' && method === 'GET') {
+    try {
+      const apps = await nasApps();
+      json(res, 200, { ok: true, apps });
+    } catch (err) {
+      fail(502, `No se pudo consultar NasHub: ${err.message}`);
+    }
     return;
   }
 

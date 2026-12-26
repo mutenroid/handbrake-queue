@@ -70,6 +70,10 @@ async function setCrf(page, value) {
     if (subtitleCountDelayMs) await new Promise((resolve) => setTimeout(resolve, subtitleCountDelayMs));
     await route.continue();
   });
+  await page.route('**/api/apps', async (route) => {
+    const body = fs.readFileSync(path.join(__dirname, '..', 'public', 'nas-apps.json'), 'utf8');
+    await route.fulfill({ status: 200, contentType: 'application/json', body });
+  });
 
   const seedNotify = await ctx.request.put(`${BASE}/api/notifications`, {
     data: { enabled: true, url: ntfyUrl, topic: 'hbq-e2e', token: 'tk_e2e' },
@@ -84,6 +88,32 @@ async function setCrf(page, value) {
   assert(/libres/.test(await page.locator('#storageBadge').innerText()), 'espacio libre visible donde estaba la versión');
   assert((await page.locator('#viewQueue h2').innerText()).trim() === 'Estado actual', 'cabecera principal renombrada a Estado actual');
   assert((await page.locator('#btnStopQueue').isDisabled()), 'detener cola deshabilitado sin actividad');
+  const initialUrl = page.url();
+  await page.click('#appSwitcherBtn');
+  await page.waitForSelector('#appMenu:not([hidden])');
+  await page.waitForFunction(() => document.querySelectorAll('#appMenu .appmenu__item').length === 7);
+  const menuItems = await page.locator('#appMenu .appmenu__item').evaluateAll((items) => items.map((item) => ({
+    label: item.getAttribute('aria-label'),
+    port: item.dataset.appPort,
+    hasImg: Boolean(item.querySelector('img.appmenu__img')),
+  })));
+  assert(menuItems.length === 7, `menú de apps con 7 apps: ${JSON.stringify(menuItems)}`);
+  assert(menuItems.some((a) => a.label === 'HandBrake Monitor' && a.port === '30502' && a.hasImg), 'HandBrake Monitor en el menú');
+  assert(!menuItems.some((a) => a.label === 'HandBrake Queue'), 'la app actual no aparece en el menú');
+  assert(menuItems.every((a) => a.hasImg), 'todas las apps del menú muestran favicon');
+  assert((await page.locator('#appSwitcherBtn').getAttribute('aria-expanded')) === 'true', 'aria-expanded abierto');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#appMenu[hidden]', { state: 'hidden' });
+  assert((await page.locator('#appSwitcherBtn').getAttribute('aria-expanded')) === 'false', 'aria-expanded cerrado');
+  await page.click('#appSwitcherBtn');
+  await page.waitForSelector('#appMenu:not([hidden])');
+  await page.mouse.click(620, 420);
+  await page.waitForSelector('#appMenu[hidden]', { state: 'hidden' });
+  await page.click('#appSwitcherBtn');
+  await page.waitForSelector('#appMenu:not([hidden])');
+  await page.click('#appSwitcherBtn');
+  await page.waitForSelector('#appMenu[hidden]', { state: 'hidden' });
+  assert(page.url() === initialUrl, 'el menú no navega al abrir/cerrar');
   await page.screenshot({ path: path.join(OUT, '01-cola-vacia.png') });
 
   // Ajustes: refresco de interfaz 10 s por defecto, configurable (bajamos a 1 s para el E2E)

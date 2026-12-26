@@ -102,7 +102,27 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-soft); p
   color: #fff;
   background: linear-gradient(135deg, #2563eb, #7c3aed);
   box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35);
+  flex: 0 0 auto;
 }
+.switcher { position: relative; flex: none; }
+.switcher__btn { padding: 0; border: 0; cursor: pointer; transition: filter .12s ease; }
+.switcher__btn:hover { filter: brightness(1.07); }
+.switcher__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.appmenu {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 40;
+  display: grid; grid-template-columns: repeat(3, 40px); gap: 10px; padding: 12px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev);
+  box-shadow: var(--shadow), 0 14px 34px -12px rgba(0, 0, 0, .45);
+}
+.appmenu__item {
+  display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
+  border: 0; border-radius: 12px; background: none; cursor: pointer;
+  transition: transform .12s ease, filter .12s ease;
+}
+.appmenu__item:hover, .appmenu__item:focus-visible { transform: translateY(-1px); filter: brightness(1.12); outline: none; }
+.appmenu__img { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; display: block; }
+.appmenu__fallback { display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 17px; }
+.appmenu__empty { grid-column: 1 / -1; color: var(--text-muted); font-size: 11px; }
 .brand h1 { margin: 0; font-size: 16px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; }
 .subtitle { margin: 1px 0 0; color: var(--text-muted); font-size: 11px; }
 .nav { display: flex; gap: 4px; background: var(--bg-soft); padding: 3px; border-radius: 10px; }

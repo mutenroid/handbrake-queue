@@ -7,17 +7,20 @@
   <meta name="theme-color" content="#0f172a">
   <title>HandBrake Queue</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <link rel="stylesheet" href="/styles.css?v=0.12.2">
+  <link rel="stylesheet" href="/styles.css?v=0.12.2-ui1">
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
-            <path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"></path>
-          </svg>
+        <div class="switcher" id="appSwitcher">
+          <button type="button" class="brand-icon switcher__btn" id="appSwitcherBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Cambiar de aplicación" title="Cambiar de aplicación">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+              <path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"></path>
+            </svg>
+          </button>
+          <div class="appmenu" id="appMenu" role="menu" aria-label="Aplicaciones del NAS" hidden></div>
         </div>
         <div>
           <h1>HandBrake Queue</h1>
@@ -327,6 +330,6 @@
   </div>
 
   <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
-  <script src="/app.js?v=0.12.2"></script>
+  <script src="/app.js?v=0.12.2-ui1"></script>
 </body>
 </html>
