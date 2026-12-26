@@ -557,6 +557,9 @@
           <div class="job-body">
             <div class="job-row-top">
               <div class="job-name">${esc(job.output)}</div>
+              <div class="job-row-actions">
+                <button class="icon-btn" data-action="delete-history" data-id="${esc(job.id)}" title="Eliminar del historial" aria-label="Eliminar del historial">✕</button>
+              </div>
             </div>
             <div class="job-meta">
               ${badgeStatus(job.status)}

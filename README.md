@@ -59,7 +59,7 @@ subtítulos**, conservando siempre los capítulos del original.
 - **Espacio libre** del destino en la cabecera (donde antes estaba la versión de la app; la versión sigue en el pie y en Ajustes).
 - **Iniciar / Pausar / Reanudar** (un solo botón en la cabecera y en el detalle del trabajo activo): pausa/reanuda el trabajo en curso y toda la cola.
 - **Detener** (botón rojo con confirmación, también en el detalle): aborta el trabajo activo esté codificando o en pausa, lo marca como **cancelado** y conserva los pendientes. El estado **fallido** queda reservado para errores técnicos (OOM, disco lleno, salida inválida, etc.).
-- **Eliminar trabajo** solo aparece en trabajos pendientes o del historial (nunca en curso o en pausa).
+- **Eliminar trabajo** solo aparece en trabajos pendientes o del historial (nunca en curso o en pausa). En el historial cada fila tiene una **✕** para eliminar el registro directamente, siempre con confirmación y sin seleccionar la fila.
 - **Carátulas de TMDB**: cada trabajo de la cola (y del historial) muestra a la izquierda su carátula, identificando película o serie por el nombre del archivo. Misma API v3 de TMDB (`language=es-ES`, título localizado y original, año) y misma clave que `handbrake-monitor`:
   - clave en `TMDB_API_KEY` o en `data/secrets.json` (`{"tmdbApiKey":"…"}`, nunca en Git);
   - imágenes en `data/posters/<tmdbId>.jpg`, servidas en `/posters/<tmdbId>.jpg` (el navegador no llama a TMDB);

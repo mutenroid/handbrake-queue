@@ -573,6 +573,27 @@ async function setCrf(page, value) {
     assert(/falla\.CRF20\.off\.mkv/.test(failNtfy[0].body.message || '') && /Fallido/.test(failNtfy[0].body.message || '') && failNtfy[0].body.priority === 4 && failNtfy[0].body.tags.includes('warning'), `notificación de fallo: ${JSON.stringify(failNtfy[0])}`);
   }
 
+  // Eliminar directamente desde la X de una fila del historial (sin seleccionar la fila)
+  await page.click('#navHistory');
+  await page.waitForFunction(() => [...document.querySelectorAll('#historyList .job-row')].some((row) => /falla\.CRF20\.off\.mkv/.test(row.innerText)), null, { timeout: 5000 });
+  const histRowsBefore = await page.locator('#historyList .job-row').count();
+  const selectionBeforeDelete = (await page.locator('#historyDetail .detail').count())
+    ? await page.locator('#historyDetail .detail').getAttribute('data-detail-id')
+    : null;
+  const failRow = page.locator('#historyList .job-row', { hasText: 'falla.CRF20.off.mkv' });
+  assert((await failRow.locator('[data-action="delete-history"]').count()) === 1, 'X para eliminar en la fila del historial');
+  await failRow.locator('[data-action="delete-history"]').click();
+  await page.waitForSelector('#confirmBackdrop:not([hidden])');
+  assert(/Eliminar del historial/.test(await page.locator('#confirmTitle').innerText()), 'confirmación al eliminar desde la X del historial');
+  await page.click('#confirmAccept');
+  await page.waitForSelector('#confirmBackdrop[hidden]', { state: 'hidden' });
+  await page.waitForFunction((n) => document.querySelectorAll('#historyList .job-row').length === n - 1, histRowsBefore, { timeout: 5000 });
+  const selectionAfterDelete = (await page.locator('#historyDetail .detail').count())
+    ? await page.locator('#historyDetail .detail').getAttribute('data-detail-id')
+    : null;
+  assert(selectionAfterDelete === selectionBeforeDelete, 'la X del historial no cambia la fila seleccionada');
+  assert(!(await page.locator('#historyList').innerText()).includes('falla.CRF20.off.mkv'), 'fila eliminada del historial');
+
   if (errors.length) throw new Error(`Errores de navegador:\n${errors.join('\n')}`);
   console.log('E2E OK · capturas en', OUT);
   await browser.close();
