@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f172a">
   <title>HandBrake Queue</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <link rel="stylesheet" href="/styles.css?v=0.12.1">
+  <link rel="stylesheet" href="/styles.css?v=0.12.2">
 </head>
 <body>
   <div class="app">
@@ -175,34 +175,12 @@
             </div>
           </div>
           <div class="pane settings-card wide">
-            <div class="pane-head">Notificaciones push (ntfy)</div>
+            <div class="pane-head">Notificaciones</div>
             <div class="settings-body">
-              <form id="notifyForm" novalidate>
-                <label class="checkline" for="notifyEnabled">
-                  <input type="checkbox" id="notifyEnabled">
-                  <span>Avisar cuando un trabajo termine o se aborte</span>
-                </label>
-                <div class="notify-grid">
-                  <div class="field">
-                    <label class="field-label" for="notifyUrl">Servidor ntfy</label>
-                    <input class="input" id="notifyUrl" type="url" inputmode="url" placeholder="http://192.168.1.17:2586" autocomplete="off" spellcheck="false">
-                  </div>
-                  <div class="field">
-                    <label class="field-label" for="notifyTopic">Topic</label>
-                    <input class="input" id="notifyTopic" type="text" placeholder="handbrake-queue" autocomplete="off" spellcheck="false">
-                  </div>
-                </div>
-                <div class="field">
-                  <label class="field-label" for="notifyToken">Token de acceso</label>
-                  <input class="input" id="notifyToken" type="password" placeholder="tk_… (o usuario:contraseña)" autocomplete="new-password" spellcheck="false">
-                  <p class="hint">El envío lo hace el servidor, aunque cierres la web. El token se guarda en <code>data/secrets.json</code> (permisos 0600, fuera de Git); si lo dejas vacío se conserva el guardado.</p>
-                </div>
-                <p class="hint" id="notifyStatus"></p>
-                <div class="settings-actions">
-                  <button type="submit" class="btn btn-primary" id="btnSaveNotify">Guardar notificaciones</button>
-                  <button type="button" class="btn btn-ghost" id="btnTestNotify">Enviar prueba</button>
-                </div>
-              </form>
+              <label class="checkline" for="notifyEnabled">
+                <input type="checkbox" id="notifyEnabled">
+                <span>Avisar cuando un trabajo termine o se aborte</span>
+              </label>
             </div>
           </div>
         </div>
@@ -349,6 +327,6 @@
   </div>
 
   <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
-  <script src="/app.js?v=0.12.1"></script>
+  <script src="/app.js?v=0.12.2"></script>
 </body>
 </html>

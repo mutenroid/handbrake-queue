@@ -26,7 +26,7 @@
   let settings = { refreshIntervalSeconds: 10 };
   let settingsDefaults = { refreshIntervalSeconds: 10 };
   let settingsLimits = { refreshIntervalSeconds: { min: 1, max: 300 } };
-  let notifyConfig = { enabled: true, url: '', topic: '', hasToken: false, tokenFromEnv: false };
+  let notifyEnabled = true;
   let lightboxOpen = false;
   let lightboxTrigger = null;
 
@@ -89,56 +89,27 @@
   }
 
   // ------------------------------------------------------------- notificaciones ntfy
-  function notifyStatusText() {
-    if (!notifyConfig.url) return 'Cargando configuración de ntfy…';
-    const state = notifyConfig.enabled ? 'Activadas' : 'Desactivadas';
-    const token = notifyConfig.hasToken
-      ? (notifyConfig.tokenFromEnv ? 'token por entorno' : 'token guardado')
-      : 'sin token (ntfy abierto)';
-    return `${state} · ${notifyConfig.url} · topic «${notifyConfig.topic || '—'}» · ${token}.`;
-  }
-
-  function updateNotifyStatus(text = '') {
-    const el = $('notifyStatus');
-    if (el) el.textContent = text || notifyStatusText();
-  }
-
   function renderNotifyForm() {
-    if (!$('notifyEnabled')) return;
-    $('notifyEnabled').checked = Boolean(notifyConfig.enabled);
-    $('notifyUrl').value = notifyConfig.url || '';
-    $('notifyTopic').value = notifyConfig.topic || '';
-    const tokenInput = $('notifyToken');
-    tokenInput.value = '';
-    tokenInput.placeholder = notifyConfig.hasToken ? 'Token guardado (dejar vacío para conservar)' : 'tk_… (o usuario:contraseña)';
-    updateNotifyStatus();
+    const el = $('notifyEnabled');
+    if (el) el.checked = Boolean(notifyEnabled);
   }
 
   async function loadNotifyConfig() {
     try {
       const res = await api('/api/notifications');
-      notifyConfig = Object.assign({ enabled: true, url: '', topic: '', hasToken: false, tokenFromEnv: false }, res.config || {});
+      notifyEnabled = !res.config || res.config.enabled !== false;
       renderNotifyForm();
-      return notifyConfig;
-    } catch (err) {
-      updateNotifyStatus(`No se pudo cargar la configuración de ntfy: ${err.message}`);
+      return notifyEnabled;
+    } catch {
       return null;
     }
   }
 
-  async function saveNotifyConfig(showToast = true) {
-    const body = {
-      enabled: Boolean($('notifyEnabled').checked),
-      url: $('notifyUrl').value.trim().replace(/\/+$/, ''),
-      topic: $('notifyTopic').value.trim(),
-    };
-    const token = $('notifyToken').value.trim();
-    if (token) body.token = token;
-    const res = await api('/api/notifications', { method: 'PUT', body });
-    notifyConfig = Object.assign({ enabled: true, url: '', topic: '', hasToken: false, tokenFromEnv: false }, res.config || {});
+  async function saveNotifyEnabled(enabled) {
+    const res = await api('/api/notifications', { method: 'PUT', body: { enabled: Boolean(enabled) } });
+    notifyEnabled = !res.config || res.config.enabled !== false;
     renderNotifyForm();
-    if (showToast) toast('Notificaciones ntfy guardadas', 'success');
-    return notifyConfig;
+    return notifyEnabled;
   }
 
   function formatDurationMs(ms) {
@@ -1757,32 +1728,19 @@
       $('refreshInterval').value = String(def);
       await saveRefreshInterval(def, `Intervalo restaurado a ${def} s`);
     });
-    $('notifyForm').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const btn = $('btnSaveNotify');
-      btn.disabled = true;
+    $('notifyEnabled').addEventListener('change', async () => {
+      const input = $('notifyEnabled');
+      const desired = Boolean(input.checked);
+      input.disabled = true;
       try {
-        await saveNotifyConfig(true);
+        await saveNotifyEnabled(desired);
+        toast(desired ? 'Notificaciones activadas' : 'Notificaciones desactivadas', 'success');
       } catch (err) {
-        updateNotifyStatus(`Error: ${err.message}`);
+        notifyEnabled = !desired;
+        renderNotifyForm();
         toast(err.message, 'error');
       } finally {
-        btn.disabled = false;
-      }
-    });
-    $('btnTestNotify').addEventListener('click', async () => {
-      const btn = $('btnTestNotify');
-      btn.disabled = true;
-      try {
-        await saveNotifyConfig(false);
-        await api('/api/notifications/test', { method: 'POST' });
-        updateNotifyStatus('Notificación de prueba enviada a ntfy.');
-        toast('Notificación de prueba enviada a ntfy', 'success');
-      } catch (err) {
-        updateNotifyStatus(`Error: ${err.message}`);
-        toast(err.message, 'error');
-      } finally {
-        btn.disabled = false;
+        input.disabled = false;
       }
     });
     $('btnCheckUpdate').addEventListener('click', async () => {

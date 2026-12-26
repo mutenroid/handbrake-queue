@@ -71,10 +71,15 @@ async function setCrf(page, value) {
     await route.continue();
   });
 
+  const seedNotify = await ctx.request.put(`${BASE}/api/notifications`, {
+    data: { enabled: true, url: ntfyUrl, topic: 'hbq-e2e', token: 'tk_e2e' },
+  });
+  assert(seedNotify.ok(), 'configurar ntfy de prueba');
+
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.topbar');
   const footer = await page.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(footer) && /v0\.12\.1/.test(footer), `footer inesperado: ${footer}`);
+  assert(/HandBrake Queue/.test(footer) && /v0\.12\.2/.test(footer), `footer inesperado: ${footer}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(footer), `versión HandBrake en footer: ${footer}`);
   assert(/libres/.test(await page.locator('#storageBadge').innerText()), 'espacio libre visible donde estaba la versión');
   assert((await page.locator('#viewQueue h2').innerText()).trim() === 'Estado actual', 'cabecera principal renombrada a Estado actual');
@@ -86,23 +91,24 @@ async function setCrf(page, value) {
   await page.waitForSelector('#viewSettings:not([hidden])');
   assert((await page.inputValue('#refreshInterval')) === '10', 'intervalo por defecto 10 s');
   assert(/por defecto:\s*10\s*s/i.test(await page.locator('#viewSettings').innerText()), 'default 10 s en ajustes');
-  await page.waitForFunction(() => /^http/.test(document.getElementById('notifyUrl')?.value || ''));
-  assert(await page.isChecked('#notifyEnabled'), 'notificaciones ntfy activadas por defecto');
-  assert(/Activadas/.test(await page.locator('#notifyStatus').innerText()), 'estado de ntfy activado');
-  assert(/sin token/.test(await page.locator('#notifyStatus').innerText()), 'ntfy sin token al inicio');
-  await page.fill('#notifyUrl', ntfyUrl);
-  await page.fill('#notifyTopic', 'hbq-e2e');
-  await page.fill('#notifyToken', 'tk_e2e');
-  await page.click('#btnSaveNotify');
-  await page.waitForFunction(() => /topic «hbq-e2e»/.test(document.querySelector('#notifyStatus')?.textContent || '') && /token guardado/.test(document.querySelector('#notifyStatus')?.textContent || ''));
-  const cfgResp = await ctx.request.get(`${BASE}/api/notifications`);
-  const cfgJson = await cfgResp.json();
-  assert(cfgJson.config.enabled === true && cfgJson.config.url === ntfyUrl && cfgJson.config.topic === 'hbq-e2e' && cfgJson.config.hasToken === true, `config ntfy guardada: ${JSON.stringify(cfgJson)}`);
-  assert(!('token' in cfgJson.config), 'la API no devuelve el token');
-  await page.click('#btnTestNotify');
+  await page.waitForFunction(() => document.getElementById('notifyEnabled')?.checked === true);
+  assert((await page.locator('#notifyUrl, #notifyTopic, #notifyToken, #notifyStatus, #notifyForm, #btnSaveNotify, #btnTestNotify').count()) === 0, 'Ajustes solo muestra el check de notificaciones');
+  assert(/Avisar cuando un trabajo termine o se aborte/.test(await page.locator('#viewSettings').innerText()), 'texto del check de notificaciones');
+  await page.uncheck('#notifyEnabled');
+  await waitFor(async () => {
+    const j = await (await ctx.request.get(`${BASE}/api/notifications`)).json();
+    return j.config.enabled === false && j.config.url === ntfyUrl && j.config.topic === 'hbq-e2e' && j.config.hasToken === true;
+  }, 'desactivar notificaciones conservando la configuración');
+  await page.check('#notifyEnabled');
+  await waitFor(async () => {
+    const j = await (await ctx.request.get(`${BASE}/api/notifications`)).json();
+    return j.config.enabled === true && j.config.url === ntfyUrl && j.config.topic === 'hbq-e2e' && j.config.hasToken === true;
+  }, 'reactivar notificaciones conservando la configuración');
+  const testResp = await ctx.request.post(`${BASE}/api/notifications/test`);
+  assert(testResp.ok(), 'endpoint de prueba ntfy');
   await waitFor(() => ntfyRequests.some((r) => r.body && r.body.title === 'HandBrake Queue' && r.body.message === 'Notificación de prueba'), 'notificación de prueba ntfy');
   const testNtfy = ntfyRequests.find((r) => r.body && r.body.title === 'HandBrake Queue' && r.body.message === 'Notificación de prueba');
-  assert(testNtfy.auth === 'Bearer tk_e2e' && testNtfy.body.topic === 'hbq-e2e' && /Notificación de prueba enviada/.test(await page.locator('#notifyStatus').innerText()), `petición ntfy de prueba: ${JSON.stringify(testNtfy)}`);
+  assert(testNtfy.auth === 'Bearer tk_e2e' && testNtfy.body.topic === 'hbq-e2e', `petición ntfy de prueba: ${JSON.stringify(testNtfy)}`);
   await page.screenshot({ path: path.join(OUT, '01b-ajustes.png') });
   await page.fill('#refreshInterval', '1');
   await page.click('#btnSaveSettings');
@@ -489,7 +495,7 @@ async function setCrf(page, value) {
   const noOverflowDetail = await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   assert(noOverflowDetail, 'el detalle móvil no debe desbordar horizontalmente');
   const mfoot = await mobile.locator('.foot').innerText();
-  assert(/HandBrake Queue/.test(mfoot) && /v0\.12\.1/.test(mfoot), `footer móvil con versión: ${mfoot}`);
+  assert(/HandBrake Queue/.test(mfoot) && /v0\.12\.2/.test(mfoot), `footer móvil con versión: ${mfoot}`);
   assert(/HandBrakeCLI 1\.12\.0/.test(mfoot), 'footer móvil con versión HandBrakeCLI');
   const storageBadge = await mobile.locator('#storageBadge').innerText();
   assert(/libres/.test(storageBadge), `espacio libre en cabecera móvil: ${storageBadge}`);

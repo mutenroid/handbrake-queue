@@ -67,14 +67,14 @@ subtítulos**, conservando siempre los capítulos del original.
 - **Zoom de carátula**: pulsar una carátula abre un lightbox a tamaño grande con su título y año; se cierra con el botón ✕, pulsando el fondo o con `Escape`, sin seleccionar la fila.
 - **Duplicar como nuevo en cola e historial**: disponible en cualquier trabajo de la cola (pendiente, codificando o en pausa) y del historial, tanto desde el detalle como desde el icono ⧉ de las filas pendientes. Crea un pendiente nuevo con la misma entrada, CRF, denoise y pistas, buscando un nombre de salida libre (`(2).mkv`, `(3).mkv`…) sin interrumpir la codificación activa.
 - **Estado actual**: la cabecera de la vista principal se titula «Estado actual» y su línea de estado del trabajo activo muestra porcentaje, tamaño actual del archivo, FPS, media y pendientes, sin repetir el literal «Codificando».
-- **Notificaciones push con ntfy**: el servidor envía un aviso a ntfy al completar o abortar un trabajo (completado, fallido, interrumpido o cancelado), aunque cierres la web. En **Ajustes → Notificaciones push (ntfy)** se configura servidor (por defecto `http://192.168.1.17:2586`), topic y token; el token es opcional si el ntfy acepta publicación anónima; si se indica, se guarda en `data/secrets.json` (permisos `0600`, fuera de Git) y nunca se devuelve al navegador. Incluye botón de prueba y opción para conservar el token guardado.
+- **Notificaciones push con ntfy**: el servidor envía un aviso a ntfy al completar o abortar un trabajo (completado, fallido, interrumpido o cancelado), aunque cierres la web. En **Ajustes → Notificaciones** solo hay una casilla para activar o desactivar los avisos; el servidor (`data/notifications.json`: URL y topic) y el token opcional (`data/secrets.json`, permisos `0600`, fuera de Git) se configuran internamente o mediante `NTFY_URL`, `NTFY_TOPIC` y `NTFY_TOKEN`.
 - **Indicador sutil de codificación en curso**: punto animado en la cabecera con «Codificando · %» (estático ámbar en pausa, oculto al terminar).
 - **Progreso con FPS**: la cola y la cabecera del detalle muestran porcentaje, FPS actuales, media y ETA.
 - **Confirmación de cancelación**: tanto la X de la fila como el botón Cancelar del detalle abren un diálogo de confirmación.
 - **Sin desbordamientos horizontales** con nombres de archivo largos en móvil.
 - **Interfaz con refresco cada 10 s por defecto**, configurable entre 1 y 300 s desde la pantalla **Ajustes** (afecta a cola, progreso, estadísticas y Activity Log).
 - **Móvil primero**, tema claro/oscuro automático y pie de versión
-  `HandBrake Queue · v0.12.1` con la versión de HandBrakeCLI.
+  `HandBrake Queue · v0.12.2` con la versión de HandBrakeCLI.
 
 ![Editor de pistas de audio y subtítulos](docs/screenshots/02-nuevo-trabajo.png)
 ![Historial](docs/screenshots/09-historial-detalle.png)
@@ -233,7 +233,7 @@ Variables de entorno útiles:
 | `BIN_DIR` | `vendor/bin` | Lanzador `handbrake-cli` |
 | `HANDBRAKE_CLI` | `$BIN_DIR/handbrake-cli` | Binario alternativo (tests) |
 | `FFPROBE_PATH` | `$BIN_DIR/ffprobe` | ffprobe para contar elementos de subtítulos |
-| `VERSION` | `0.12.1` | Versión de la app (compose) |
+| `VERSION` | `0.12.2` | Versión de la app (compose) |
 | `HANDBRAKE_VERSION` | `1.12.0` | Versión de HandBrakeCLI (compose) |
 | `NTFY_URL` | `http://192.168.1.17:2586` | Servidor ntfy por defecto (se puede cambiar en Ajustes) |
 | `NTFY_TOPIC` | `handbrake-queue` | Topic ntfy por defecto |
