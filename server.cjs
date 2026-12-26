@@ -1463,7 +1463,6 @@ async function handleApi(req, res, url) {
   if (p === '/api/notifications/test' && method === 'POST') {
     const cfg = notifyService.getPublicConfig();
     if (!cfg.enabled) fail(400, 'Las notificaciones ntfy están desactivadas');
-    if (!cfg.hasToken) fail(400, 'Falta configurar el token de ntfy');
     const result = await notifyService.send({
       title: 'HandBrake Queue',
       message: 'Notificación de prueba',

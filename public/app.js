@@ -94,7 +94,7 @@
     const state = notifyConfig.enabled ? 'Activadas' : 'Desactivadas';
     const token = notifyConfig.hasToken
       ? (notifyConfig.tokenFromEnv ? 'token por entorno' : 'token guardado')
-      : 'sin token';
+      : 'sin token (ntfy abierto)';
     return `${state} · ${notifyConfig.url} · topic «${notifyConfig.topic || '—'}» · ${token}.`;
   }
 

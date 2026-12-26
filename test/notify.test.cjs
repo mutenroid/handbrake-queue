@@ -153,7 +153,7 @@ test('ntfy: envía completado y fallido con autenticación Bearer', async () => 
   }
 });
 
-test('ntfy: sin token o desactivado no envía; errores HTTP y Basic auth', async () => {
+test('ntfy: sin token envía en abierto; desactivado no envía; errores HTTP y Basic auth', async () => {
   const mock = await startMockNtfy((body) => {
     if (body && body.title === 'provocar-error') return { status: 401, body: { error: 'unauthorized' } };
     return { status: 200, body: { id: 'ok' } };
@@ -163,21 +163,20 @@ test('ntfy: sin token o desactivado no envía; errores HTTP y Basic auth', async
     const svc = createNotifyService({ dataDir, defaults: { enabled: true, url: mock.url, topic: 'hbq-err' }, timeoutMs: 2000 });
     await svc.load();
     let res = await svc.notifyJob({ status: 'completed', output: 'X.mkv' });
-    assert.equal(res.ok, false);
-    assert.equal(res.skipped, true);
-    assert.equal(res.reason, 'no-token');
-    assert.equal(mock.calls.length, 0);
+    assert.equal(res.ok, true);
+    assert.equal(mock.calls.length, 1);
+    assert.equal(mock.calls[0].headers.authorization, undefined, 'sin token no envía Authorization');
 
     await svc.updateConfig({ enabled: false, token: 'user:pass' });
     res = await svc.notifyJob({ status: 'completed', output: 'X.mkv' });
     assert.equal(res.skipped, true);
     assert.equal(res.reason, 'disabled');
-    assert.equal(mock.calls.length, 0);
+    assert.equal(mock.calls.length, 1);
 
     await svc.updateConfig({ enabled: true });
     res = await svc.notifyJob({ status: 'completed', output: 'X.mkv' });
     assert.equal(res.ok, true);
-    assert.equal(mock.calls[0].headers.authorization, `Basic ${Buffer.from('user:pass').toString('base64')}`);
+    assert.equal(mock.calls[1].headers.authorization, `Basic ${Buffer.from('user:pass').toString('base64')}`);
 
     res = await svc.send({ title: 'provocar-error', message: 'x' });
     assert.equal(res.ok, false);
